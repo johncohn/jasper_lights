@@ -49,6 +49,7 @@ cp "$WORK/build/jasper_lights.ino.bin" "$PKG/files/jasper_lights.bin"
 # Windows wants CRLF line endings in batch files
 sed "s/@VERSION@/$VERSION/g" updater/update.bat | sed 's/$/\r/' > "$PKG/Update Jasper Lights.bat"
 sed "s/@VERSION@/$VERSION/g" updater/README.txt | sed 's/$/\r/' > "$PKG/README.txt"
+cp Jasper_Light_USER_GUIDE.pdf "$PKG/"
 
 rm -f "dist/$NAME.zip"
 (cd "$WORK" && zip -qr "$HERE/dist/$NAME.zip" "$NAME")
