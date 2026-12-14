@@ -54,3 +54,22 @@ These are for building or checking the light; auto and night never show them. Se
 ## Remembered settings
 
 Brightness, speed, the mode and the current pattern are remembered when it's turned off or loses power.
+
+## Updating the software (Windows)
+
+New versions come as a zip file, *Jasper_Lights_Update_vX.Y.Z.zip*. Nothing needs to be installed.
+
+1. Right-click the zip and choose **Extract All**. It won't run from inside the zip.
+2. Plug the M5 into the laptop with its USB-C cable.
+3. In the extracted folder, double-click **Update Jasper Lights.bat**.
+4. Press a key when it asks, and wait about a minute until it says **Done**. The M5 restarts by itself.
+
+Brightness, speed, the mode and the LED layout are kept.
+
+If something goes wrong:
+
+- **"Windows protected your PC"**: click **More info**, then **Run anyway**. Windows shows this for files that came from the internet.
+- **It can't find the M5**:
+  - Try another USB cable; some only charge.
+  - Unplug the M5, plug it back in and run the updater again.
+  - If it still isn't found, install the driver linked in the zip's *README.txt* (rarely needed on Windows 10 and 11).
