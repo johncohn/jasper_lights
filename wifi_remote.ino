@@ -255,8 +255,9 @@ void netPoll() {
 
   JsonDocument doc;
   doc["on"] = lightsOn;
-  doc["auto"] = autoMode;
-  doc["pattern"] = currentPattern + 1;
+  doc["auto"] = (mode == MODE_AUTO);
+  doc["mode"] = modeNames[mode];
+  doc["pattern"] = patternNumber(currentPattern);  // As on the screen: "T1".., "1"..
   doc["name"] = patternList[currentPattern].name;
   doc["bright"] = brightnessIndex + 1;
   doc["brightLevels"] = NUM_BRIGHTNESS_LEVELS;

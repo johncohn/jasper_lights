@@ -8,16 +8,19 @@ Hold the M5 with the screen facing you and the writing upright. The big button u
 |---|---|---|
 | **M5** (big front button) | Next pattern | **1 s**: turn off |
 | **Top** | Brightness (6 levels, wraps around) | – |
-| **Bottom** | Speed (6 levels, wraps around) | **1 s**: switch between auto and manual (switches at 1 s; let go then) |
+| **Bottom** | Speed (6 levels, wraps around) | **1 s**: next mode: Auto → Night → Manual (switches at 1 s; let go then) |
 
 When you've held the M5 button long enough, the screen says *Release to turn OFF*.
 
 ## Modes
 
-- **Auto** (normal): a new pattern every minute. The lights always start in auto.
-- **Manual**: hold the Bottom button 1 s to switch to manual; the lights then stay on one pattern. Press the M5 button to pick another. Hold the Bottom button 1 s again to go back to auto.
+Hold the Bottom button 1 s to go to the next mode. The mode shows at the top right of the screen.
 
-Pressing the M5 button in auto mode skips to the next pattern and stays in auto.
+- **AUTO** (daytime): a new pattern every minute.
+- **NIGHT**: dim, deep red, amber, orange and deep yellow patterns only, for bedtime: no blue light, which can disturb a baby's sleep. A new one every 5 minutes, fading slowly from one to the next. In Night the Top and Bottom buttons still set brightness and speed, but all 6 levels are much dimmer and slower than in the day: level 1 is barely glowing and level 1 speed is very slow.
+- **MAN** (manual): stays on one pattern. It starts on the test patterns (T1, T2, see below). Press the M5 button to step through to the day patterns (1-17) and then the night ones (N1-N5).
+
+Pressing the M5 button in auto or night skips to the next pattern and stays in that mode. The mode only changes when you hold the Bottom button. It's remembered when the lights are turned off and on.
 
 ## Turning off and on
 
@@ -29,7 +32,7 @@ Don't hold the Bottom button for 6 s or more: it is also the M5's power switch, 
 
 ## Screen
 
-- Top line: *Jasper Lights*, and **AUTO** or **MAN**
+- Top line: *Jasper Lights*, and the mode: **AUTO** (green), **NIGHT** (red) or **MAN** (orange)
 - The pattern's number and name
 - **Bright** and **Speed**: one box per level, filled up to the current one
 
@@ -39,6 +42,15 @@ Always in this order. **Bold** ones are black & white.
 
 1 Solid · **2 Cone Stripes** · 3 Rainbow Spiral · **4 Starry Night** · 5 Falling Rings · 6 Rainbow · **7 Pinwheel** · 8 Ripples · **9 White Comet** · 10 Rising Rainbow · **11 B&W Stripes** · 12 Slow Orbit · 13 Breathe · **14 B&W Spiral** · 15 Sine Chase · **16 Strings & Ring** · 17 Pastel Twinkle
 
+**Night** (dim reds, ambers, oranges and deep yellows): N1 Ember Breathe · N2 Ember Twinkle · N3 Amber Orbit · N4 Amber Ripples · N5 Falling Embers
+
+## Test patterns (manual mode only)
+
+These are for building or checking the light; auto and night never show them. See [BUILDIT.md](BUILDIT.md) for how to use them.
+
+- **T1 Layout**: each part of the frame in its own still color, with a white light where each stretch of the strand starts. Holding the **Top** button 3 s here switches the hoop size (9.5" or 10.5", shown at the bottom of the screen). Only do this when building a new one.
+- **T2 Map Check**: red, green, blue, then white dots sliding down.
+
 ## Remembered settings
 
-Brightness, speed and the current pattern are remembered when it's turned off or loses power.
+Brightness, speed, the mode and the current pattern are remembered when it's turned off or loses power.

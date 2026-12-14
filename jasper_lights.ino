@@ -1,20 +1,28 @@
 /// @file    jasper_lights.ino
 /// @brief   Simple M5StickC Plus2 LED blinker for Jasper
-/// @version 1.11.0
-/// @date    2026-11-26
+/// @version 1.12.0
+/// @date    2026-12-12
 /// @author  John Cohn (patterns adapted from m5lights_v1 / Larry's patterns)
 ///
-/// Starts in auto mode: a new pattern every minute, in a fixed order.
+/// Auto mode: a new pattern every minute, in a fixed order. Manual: stays on one.
 /// A button (big front button): next pattern (patterns cross-fade; auto mode stays on,
 ///   its minute starting over); hold 1 s to turn off (deep sleep), press again to turn on
 /// Top side button (B): cycle through 6 brightness levels
-/// Bottom side button (power button): cycle through 6 speed levels; hold 1 s to switch
-///   between auto and manual mode
+/// Bottom side button (power button): cycle through 6 speed levels; hold 1 s for the
+///   next mode: auto -> night (dim red/amber patterns) -> manual
 /// Turns itself off after 15 minutes without button presses
 /// WiFi remote control (wifi_remote.ino) is built only when secrets.h exists. It's
 ///   turned off (secrets.h.off) because WiFi made the LEDs glitch.
 ///
 /// @changelog
+/// v1.12.0 - Layout test pattern (each string and ring arc in its own color, the
+///           first LED of each run white) for routing a new build, replacing Segment
+///           Map; switching to manual starts on it. Test patterns are manual-only and
+///           never in the auto rotation. Night mode (auto -> night -> manual):
+///           five dim deep red / amber patterns (8-20% duty, no blue), a new one
+///           every 5 minutes. The mode is saved and survives restarts and off/on. Serial
+///           'hoop 10.5' (or holding Top 3 s on Layout) loads a starting map for a
+///           10.5" hoop (see BUILDIT.md)
 /// v1.11.0 - A press skips to the next pattern without leaving auto mode; holding the
 ///           bottom button is the only auto/manual switch; a single 1 s hold of A
 ///           turns off; auto-off after 15 minutes (was an hour); B&W mode removed;
@@ -67,7 +75,7 @@
 #include <esp_sleep.h>
 #include <driver/rtc_io.h>
 
-#define VERSION "1.11.0"
+#define VERSION "1.12.0"
 
 // Remote control is built in only when secrets.h (MQTT broker login) exists
 #if __has_include("secrets.h")
@@ -87,7 +95,8 @@ bool lightsOn = true;  // False while off but still listening for remote command
 #define COLOR_ORDER GRB
 #define CHIPSET WS2811
 
-#define FADE_DURATION_MS 1500  // Cross-fade time between patterns
+#define FADE_DURATION_MS 1500        // Cross-fade time between patterns
+#define NIGHT_FADE_DURATION_MS 8000  // ... when either one is a night pattern: very gentle
 #define FRAME_MS 16            // ~60 FPS
 
 // Brightness levels cycled by the top button (B). 25 was the m5lights_v1 default,
@@ -95,18 +104,38 @@ bool lightsOn = true;  // False while off but still listening for remote command
 // current, especially on the all-white patterns.
 const uint8_t brightnessLevels[] = { 4, 8, 15, 25, 40, 60 };
 #define NUM_BRIGHTNESS_LEVELS (sizeof(brightnessLevels) / sizeof(brightnessLevels[0]))
+
+// Night patterns use these instead. The brightest LEDs are lit (PWM duty) about
+// 1.5, 2.5, 4, 7, 12 or 20% of the time: very dim at the bottom, up to the 20% asked
+// for an infant's room at night. Full pattern value tops out at 225/255 (see
+// initOutput()), so duty = level * 225 / 255^2.
+const uint8_t nightBrightnessLevels[] = { 4, 7, 12, 20, 34, 58 };
+static_assert(sizeof(nightBrightnessLevels) == sizeof(brightnessLevels), "One night level per brightness level");
 uint8_t brightnessIndex = 3;  // Start at 25
 
 // Speed levels cycled by the bottom (power) button, in 1/16ths: 0.4x, 1x, 2x, 3.5x, 6x, 10x.
 // Level 2 (1x) is the speed the patterns were designed at.
 const uint8_t speedLevels[] = { 6, 16, 32, 56, 96, 160 };
 #define NUM_SPEED_LEVELS (sizeof(speedLevels) / sizeof(speedLevels[0]))
+
+// Night patterns use these instead, so even the fastest stays gentle: 0.25x, 0.5x,
+// 1x, 1.5x, 2.25x, 3.5x of the speed they were designed at.
+const uint8_t nightSpeedLevels[] = { 4, 8, 16, 24, 36, 56 };
+static_assert(sizeof(nightSpeedLevels) == sizeof(speedLevels), "One night speed per speed level");
+
+extern uint8_t currentPattern, speedIndex;
+bool isNightPattern(int p);
+
+// Current speed in 1/16ths
+int speed16() {
+  return isNightPattern(currentPattern) ? nightSpeedLevels[speedIndex] : speedLevels[speedIndex];
+}
 uint8_t speedIndex = 1;
 
 // Scales a per-frame step by the speed setting. 'carry' keeps the leftover fraction
 // between frames (one per animated variable), so slow speeds still move smoothly.
 int speedStep(int step, int &carry) {
-  long x = (long)step * speedLevels[speedIndex] + carry;  // In 1/16ths
+  long x = (long)step * speed16() + carry;  // In 1/16ths
   long whole = (x >= 0) ? x / 16 : -((-x + 15) / 16);     // Round down, also for negatives
   carry = x - whole * 16;
   return whole;
@@ -170,17 +199,26 @@ uint32_t showCount = 0;  // Strip refreshes, for the "fps" serial command
 uint32_t fpsStartCount = 0;
 unsigned long fpsStartTime = 0;  // 0 = not measuring
 
+// Brightness actually used, in 1/256ths. It eases toward the setting over about a
+// second, so changing brightness, or between day and night levels, is never a jump.
+uint32_t brightSmooth = 0;
+
 void showLeds() {
   showCount++;
   if (fpsStartTime && millis() - fpsStartTime >= 1000) {
     Serial.printf("Strip refreshes per second: %lu\n", (unsigned long)(showCount - fpsStartCount));
     fpsStartTime = 0;
   }
-  uint32_t bright = brightnessLevels[brightnessIndex];
+  bool night = isNightPattern(currentPattern);
+  uint32_t target = (night ? nightBrightnessLevels[brightnessIndex] : brightnessLevels[brightnessIndex]) * 256;
+  if (brightSmooth == 0) brightSmooth = target;  // First frame
+  brightSmooth += ((int32_t)target - (int32_t)brightSmooth) / 24;
+  if (abs((int32_t)target - (int32_t)brightSmooth) < 24) brightSmooth = target;
+
   for (int i = 0; i < NUM_LEDS; i++) {
     // Light per channel, in 1/256ths of an output step, before color correction
     int32_t v[3];
-    for (int c = 0; c < 3; c++) v[c] = (uint32_t)gamma16[leds[i][c]] * bright / 255;
+    for (int c = 0; c < 3; c++) v[c] = (uint64_t)gamma16[leds[i][c]] * brightSmooth / (255 * 256);
     int32_t m = max(v[0], max(v[1], v[2]));
 
     // Round the brightest channel at this LED's threshold, with hysteresis
@@ -197,11 +235,15 @@ void showLeds() {
       continue;
     }
     // Color correction, fading in from none at step 1 to full at FULL_CORRECTION_LEVEL
-    int blend = min(level - 1, FULL_CORRECTION_LEVEL - 1);  // 0..FULL_CORRECTION_LEVEL-1
+    // Night patterns get full correction at every level: their colors have no blue, so
+    // the lavender problem doesn't arise, and without it dim ambers turn yellow
+    int blend = night ? FULL_CORRECTION_LEVEL - 1 : min(level - 1, FULL_CORRECTION_LEVEL - 1);
     for (int c = 0; c < 3; c++) {
       int corr = 255 - (255 - colorCorrection[c]) * blend / (FULL_CORRECTION_LEVEL - 1);
-      // This channel's share of the brightest one, times the rounded level
-      outLeds[i][c] = (v[c] * level * corr / 255 + m / 2) / m;
+      // This channel's share of the brightest one, times the rounded level. Night
+      // colors round down: green is far brighter to the eye than red, so at the
+      // first step or two, green rounded up to match red looks green, not orange.
+      outLeds[i][c] = (v[c] * level * corr / 255 + (night ? 0 : m / 2)) / m;
     }
   }
   FastLED.show();
@@ -316,7 +358,34 @@ const Run defaultRuns[] = {
   // LEDs 197-199 are past the end of the structure
 };
 
+// Starting map for a copy built on a 10.5" hoop with 6.5" strings (see BUILDIT.md):
+// the same strand path, 13 LEDs per string and 10 per ring arc. Load it with the
+// serial command "hoop 10.5", then fine-tune with "tune" like any map.
+const Run hoop105Runs[] = {
+  {NODE_A, 5,   0,  12},
+  {5, 4,       13,  22},
+  {4, 3,       23,  32},
+  {3, NODE_A,  33,  44, -1},
+  {NODE_A, 4,  45,  57},
+  {4, 3,       58,  67},
+  {3, 2,       68,  77},
+  {2, 1,       78,  87},
+  {1, NODE_A,  88,  99, -1},
+  // Jumper at A
+  {NODE_A, 2, 100, 112},
+  {2, 1,      113, 122},
+  {1, 6,      123, 132},
+  {6, 5,      133, 142},
+  {5, NODE_A, 143, 155},
+  {NODE_A, 6, 156, 168},
+  {6, 1,      169, 178},
+  {1, 2,      179, 188},
+  {2, 3,      189, 198},
+  // LED 199 is past the end of the structure
+};
+
 #define NUM_RUNS (sizeof(defaultRuns) / sizeof(defaultRuns[0]))
+static_assert(sizeof(hoop105Runs) == sizeof(defaultRuns), "hoop105Runs needs the same runs as defaultRuns");
 Run runs[NUM_RUNS];
 const char* nodeNames[] = { "A", "1", "2", "3", "4", "5", "6" };
 
@@ -488,7 +557,36 @@ void bwStripes(bool reset) {
   offset = wrapAdd(offset, speedStep(increment, carry), 720);
 }
 
-// Used by Starry Night and Pastel Twinkle: lights fade in and out at random spots.
+// ----- Night colors -----
+// Night patterns only use deep red through orange to a deep yellow, with no blue
+// (asked for an infant's room at night: around RGB 60, 15, 0). 'warmth' 0 is pure
+// red; about 105 is amber, with green at 1/4 of red at the LEDs like 60, 15, 0;
+// 255 is a deep yellow-orange, green at 60% of red. Gamma and green's color
+// correction (69%) are undone so these ratios hold at any brightness.
+//
+// At the dimmest levels each LED has only a few steps, so green can only be 0, 1 or
+// 2 steps: colors come out as a few distinct shades (red, orange, yellow), and an
+// LED fading in or out may change shade as it passes through the lowest steps.
+#define AMBER_GREEN_PER_1000 870  // 0.6 at the LEDs / 0.69 color correction
+
+// Smallest pattern value whose light is at least 'light' (inverse of gamma16[])
+byte inverseGamma(uint32_t light) {
+  int lo = 0, hi = 255;
+  while (lo < hi) {
+    int mid = (lo + hi) / 2;
+    if (gamma16[mid] >= light) hi = mid; else lo = mid + 1;
+  }
+  return lo;
+}
+
+CRGB emberColor(byte warmth, byte v) {
+  // In 64 bits: gamma16 (up to ~58000) x warmth x 870 overflows 32 bits, which wrapped
+  // green to near zero and snapped the brightest, most yellow pixels back to red
+  uint32_t light = (uint64_t)gamma16[v] * warmth * AMBER_GREEN_PER_1000 / (255UL * 1000);
+  return CRGB(v, light ? inverseGamma(light) : 0, 0);
+}
+
+// Used by Starry Night, Pastel Twinkle and Ember Twinkle: lights fade in and out at random spots.
 // Each pattern owns its own TwinkleState so they don't disturb each other when
 // both are drawn during a cross-fade.
 // phase 0 = off; 1..255 = rising then falling.
@@ -499,9 +597,10 @@ struct TwinkleState {
 };
 
 // Explicit prototype so the Arduino builder doesn't auto-generate one above the struct
-void twinkle(TwinkleState &state, bool reset, bool pastel);
+enum TwinkleStyle { TWINKLE_WHITE, TWINKLE_PASTEL, TWINKLE_EMBER };
+void twinkle(TwinkleState &state, bool reset, TwinkleStyle style);
 
-void twinkle(TwinkleState &state, bool reset, bool pastel) {
+void twinkle(TwinkleState &state, bool reset, TwinkleStyle style) {
   uint8_t *phase = state.phase;
   uint16_t *hue = state.hue;
 
@@ -511,7 +610,7 @@ void twinkle(TwinkleState &state, bool reset, bool pastel) {
   for (int i = 0; i < NUM_LEDS; i++) {
     if (phase[i] == 0) {
       // Chance per frame of a new twinkle starting here (2 in 1000 at 1x)
-      if (random(16000) < 2 * speedLevels[speedIndex]) {
+      if (random(16000) < 2 * speed16()) {
         phase[i] = 1;
         hue[i] = random(1536);
       }
@@ -523,7 +622,11 @@ void twinkle(TwinkleState &state, bool reset, bool pastel) {
 
     byte v = (phase[i] < 128) ? phase[i] * 2 : (255 - phase[i]) * 2;
     byte r, g, b;
-    if (pastel) {
+    if (style == TWINKLE_EMBER) {
+      leds[i] = emberColor(hue[i] % 256, v);
+      continue;
+    }
+    if (style == TWINKLE_PASTEL) {
       hsvToRgb(hue[i], 150, v, &r, &g, &b);
     } else {
       r = g = b = v;
@@ -535,7 +638,7 @@ void twinkle(TwinkleState &state, bool reset, bool pastel) {
 // Pattern: White stars twinkling on black
 void starryNight(bool reset) {
   static TwinkleState state;
-  twinkle(state, reset, false);
+  twinkle(state, reset, TWINKLE_WHITE);
 }
 
 // Pattern: One to three white comets with fading tails gliding on black
@@ -600,35 +703,45 @@ void breathe(bool reset) {
 // Pattern: Soft pastel lights twinkling on black
 void pastelTwinkle(bool reset) {
   static TwinkleState state;
-  twinkle(state, reset, true);
+  twinkle(state, reset, TWINKLE_PASTEL);
 }
 
 // ----- Structure patterns -----
 // These use the structure map above.
 
-// Fixed color for each segment, used by Segment Map and the tuner.
-// Strings A-1..A-6 get red, yellow, green, cyan, blue, magenta; each ring arc gets
-// the color halfway between its two strings (1-2 orange, 2-3 lime, ... 6-1 pink).
+// Fixed color for each segment, used by the Layout pattern and the tuner. Strings
+// A-1..A-6 get the six strongest colors (they all meet at A). Each ring arc gets the
+// in-between hue on the far side of the color wheel from its two strings, so it
+// contrasts with both strings it touches: 1-2 azure, 2-3 violet, 3-4 pink,
+// 4-5 orange, 5-6 lime, 6-1 spring green.
 const char* segmentNames[NUM_SEGMENTS] = {
   "A-1", "A-2", "A-3", "A-4", "A-5", "A-6", "1-2", "2-3", "3-4", "4-5", "5-6", "6-1"
 };
 const char* segmentColorNames[NUM_SEGMENTS] = {
   "red", "yellow", "green", "cyan", "blue", "magenta",
-  "orange", "lime", "sea green", "azure", "violet", "pink"
+  "azure", "violet", "pink", "orange", "lime", "spring green"
 };
 
 CRGB segmentColor(uint8_t seg, byte v) {
-  int hue = IS_STRING(seg) ? seg * 256 : (seg - 6) * 256 + 128;
+  int hue = IS_STRING(seg) ? seg * 256 : ((seg - 6) * 256 + 128 + 768) % 1536;
   byte r, g, b;
   hsvToRgb(hue, 255, v, &r, &g, &b);
   return gammaRGB(r, g, b);
 }
 
-// Test pattern: Each string and ring arc in its own fixed color (see segmentColor()).
-// Useful for checking the map: every copy of a doubled segment should match.
-void segmentMap(bool reset) {
-  for (int i = 0; i < NUM_LEDS; i++) {
-    leds[i] = (ledSeg[i] == SEG_NONE) ? CRGB::Black : segmentColor(ledSeg[i], 255);
+// Test pattern for routing the strand on a new build (see BUILDIT.md): each string
+// and ring arc in its own solid color (segmentColor()), the same on every pass of the
+// strand over it. The first LED of each run, in strand order, is white: it should
+// sit just past the point the run starts at. Hidden (skipped) LEDs at A are lit too,
+// since they're part of the run. LEDs in no run stay dark. Doesn't move.
+void layoutTest(bool reset) {
+  fill_solid(leds, NUM_LEDS, CRGB::Black);
+  for (int r = 0; r < NUM_RUNS; r++) {
+    bool flip;
+    CRGB c = segmentColor(segmentFor(runs[r].from, runs[r].to, flip), 255);
+    for (int led = max((int)runs[r].start, 0); led <= runs[r].end && led < NUM_LEDS; led++) {
+      leds[led] = (led == runs[r].start) ? CRGB(255, 255, 255) : c;
+    }
   }
 }
 
@@ -913,21 +1026,146 @@ void mapCheck(bool reset) {
   }
 }
 
+// ----- Night patterns -----
+// Deep red and amber only (emberColor()), dim (nightBrightnessLevels[]) and slow.
+// Played by Night mode, every NIGHT_PATTERN_MS.
+
+// Night pattern: Whole strand slowly breathing, drifting between red and amber
+void emberBreathe(bool reset) {
+  static long phase = 0, warmPhase = 0;  // In 1/16ths of fixSin() units
+  static int carryPhase = 0, carryWarm = 0;
+  if (reset) {
+    phase = 540 * 16;  // Start at the dim point of the breath
+    warmPhase = random(720) * 16L;
+  }
+  // ~6 seconds per breath at 1x, never fully dark; warmth drifts over ~6 minutes
+  byte v = 80 + (fixSin(phase / 16) + 127) * 175 / 254;
+  byte warmth = (fixSin(warmPhase / 16) + 127) * 255 / 254;
+  fill_solid(leds, NUM_LEDS, emberColor(warmth, v));
+  phase = wrapAdd(phase, speedStep(32, carryPhase), 720 * 16);
+  warmPhase = wrapAdd(warmPhase, speedStep(1, carryWarm), 720 * 16);
+}
+
+// Night pattern: Red and amber embers fading in and out on black
+void emberTwinkle(bool reset) {
+  static TwinkleState state;
+  twinkle(state, reset, TWINKLE_EMBER);
+}
+
+// Night pattern: One or two soft glows circling the structure, their colors slowly
+// drifting between red and deep orange (opposite each other)
+void amberOrbit(bool reset) {
+  static long angle = 0;   // In 1/16ths of a ledAngle unit
+  static int speed = 2;
+  static int glows = 1;
+  static int carry = 0;
+  if (reset) {
+    angle = random(256) * 16L;
+    speed = random(2) ? 2 : -2;  // ~35 s per lap
+    glows = 1 + random(2);
+  }
+  // The glows' colors drift slowly: one from red toward deep orange while the
+  // other goes the other way (~6 minutes per cycle at 1x)
+  static long warmPhase = 0;
+  static int carryWarm = 0;
+  warmPhase = wrapAdd(warmPhase, speedStep(1, carryWarm), 720 * 16);
+  int warmA = (fixSin(warmPhase / 16) + 127) * 255 / 254;
+  // All in 1/16ths of a ledAngle unit, so the glows glide between LEDs
+  long period = 256L * 16 / glows;
+  long width = period * 2 / 5;
+  for (int i = 0; i < NUM_LEDS; i++) {
+    if (ledSeg[i] == SEG_NONE) { leds[i] = CRGB::Black; continue; }
+    long rel = ledAngle[i] * 16L - angle;
+    long d = (rel % period + period) % period;
+    d = min(d, period - d);
+    byte v = 0;
+    if (d < width) {
+      long t = 255 * (width - d) / width;
+      v = t * t / 255;
+    }
+    int glowIndex = ((rel + period / 2) % (256L * 16) + 256L * 16) % (256L * 16) / period;
+    leds[i] = emberColor(glowIndex ? 255 - warmA : warmA, v);
+  }
+  angle = wrapAdd(angle, speedStep(speed, carry), 256 * 16);
+}
+
+// Night pattern: Slow waves drifting down the strings, deep orange at one end
+// turning red at the other, slowly swapping; the ring glows as each wave arrives
+void amberRipples(bool reset) {
+  static long phase = 0;  // In 1/16ths of fixSin() units
+  static long warmPhase = 0;
+  static int carry = 0, carryWarm = 0;
+  if (reset) {
+    phase = random(720) * 16L;
+    warmPhase = random(720) * 16L;
+  }
+  // The colors slowly swing between deep orange at A and deep orange at the ring
+  warmPhase = wrapAdd(warmPhase, speedStep(1, carryWarm), 720 * 16);
+  int swing = fixSin(warmPhase / 16);  // -127..127
+  for (int i = 0; i < NUM_LEDS; i++) {
+    if (ledSeg[i] == SEG_NONE) { leds[i] = CRGB::Black; continue; }
+    // Interpolate between whole fixSin() units so the waves glide, not tick
+    int a = phase / 16 + ledDown[i] * 1080 / 256;
+    int f = phase % 16;
+    int s = ((fixSin(a) * (16 - f) + fixSin(a + 1) * f) / 16) + 127;  // 0..254
+    int warmth = 128 + (127 - ledDown[i]) * swing / 127;  // One end orange, the other red
+    leds[i] = emberColor(warmth, s * s / 254);
+  }
+  // Stepping backward makes the waves move down, ~18 s each at 1x
+  phase = wrapAdd(phase, speedStep(-11, carry), 720 * 16);
+}
+
+// Night pattern: A ring of ember light slowly slides down all six strings and lands
+// on the hoop, each one a little redder or more amber than the last
+void fallingEmbers(bool reset) {
+  static int pos = 0;      // Leading edge, in 1/16ths of ledDown units
+  static int speed = 5;
+  static int warmth = 128;
+  static int carry = 0;
+  const int tail = 110;
+  const int lead = 24;
+  if (reset) {
+    pos = -lead * 16;
+    speed = 4 + random(3);  // ~12-18 s from A to the ring
+    warmth = random(256);
+  }
+  for (int i = 0; i < NUM_LEDS; i++) {
+    if (ledSeg[i] == SEG_NONE) { leds[i] = CRGB::Black; continue; }
+    long d = pos - ledDown[i] * 16L;
+    long t = 0;
+    if (d < 0 && d > -lead * 16) t = 255 * (lead * 16L + d) / (lead * 16);
+    else if (d >= 0 && d < tail * 16L) t = 255 * (tail * 16L - d) / (tail * 16);
+    leds[i] = emberColor(warmth, t * t / 255);
+  }
+  pos += speedStep(speed, carry);
+  if (pos / 16 > 255 + tail + 40) {  // Fully faded, plus a dark pause
+    pos = -lead * 16;
+    warmth = (warmth + 64 + random(128)) % 256;
+  }
+}
+
 // ===== PATTERN LIST =====
 // To add a pattern: write a function like the ones above, then add it here
 // with its name. Patterns play in this order.
 
-// Set to 1 to include the map test patterns (Segment Map, Map Check) in the rotation
-#define INCLUDE_TEST_PATTERNS 0
+// Each pattern is a day pattern (auto mode plays these), a night pattern (night mode
+// plays these) or a test pattern. Manual mode steps through all of them. Test
+// patterns come first, so switching to manual starts on Layout.
+enum PatternKind { DAY, NIGHT, TEST };
 
 typedef void (*Pattern)(bool reset);
 struct PatternEntry {
   Pattern fn;
   const char* name;
+  PatternKind kind;
 };
 
-// Fixed play order, mixing color, black & white, and structure patterns
+// Fixed play order, mixing color, black & white, and structure patterns. The screen
+// numbers each kind separately: T1, T2 for test, 1.. for day, N1.. for night
+// (patternNumber()).
 const PatternEntry patternList[] = {
+  { layoutTest,     "Layout", TEST },
+  { mapCheck,       "Map Check", TEST },
   { solidColor,     "Solid" },
   { coneStripes,    "Cone Stripes" },
   { rainbowSpiral,  "Rainbow Spiral" },
@@ -945,11 +1183,13 @@ const PatternEntry patternList[] = {
   { sineWaveChase,  "Sine Chase" },
   { stringsAndRing, "Strings & Ring" },
   { pastelTwinkle,  "Pastel Twinkle" },
-#if INCLUDE_TEST_PATTERNS
-  { segmentMap,     "Segment Map" },
-  { mapCheck,       "Map Check" },
-#endif
+  { emberBreathe,   "Ember Breathe", NIGHT },
+  { emberTwinkle,   "Ember Twinkle", NIGHT },
+  { amberOrbit,     "Amber Orbit", NIGHT },
+  { amberRipples,   "Amber Ripples", NIGHT },
+  { fallingEmbers,  "Falling Embers", NIGHT },
 };
+#define LAYOUT_PATTERN 0
 
 #define ARRAY_SIZE(A) (sizeof(A) / sizeof((A)[0]))
 #define NUM_PATTERNS ARRAY_SIZE(patternList)
@@ -957,16 +1197,24 @@ const PatternEntry patternList[] = {
 uint8_t currentPattern = 0;
 bool needsReset = true;  // Next render of currentPattern starts fresh
 
-// Auto mode: move to the next pattern every AUTO_PATTERN_MS. A short press of A skips
-// to the next pattern in either mode (in auto, the minute starts over); holding the
-// bottom button switches between auto and manual.
+// Modes, in the order holding the Bottom button steps through them:
+//   Auto: the day patterns, a new one every AUTO_PATTERN_MS
+//   Night: the night patterns, a new one every NIGHT_PATTERN_MS
+//   Manual: stays on one pattern; the M5 button steps through all of them
+// A short press of A skips to the next pattern in any mode (in auto and night, the
+// time on it starts over). Only the Bottom-button hold changes the mode: it's saved,
+// so restarts and turning off and on keep it.
+enum Mode { MODE_AUTO, MODE_NIGHT, MODE_MANUAL };
+const char* modeNames[] = { "Auto", "Night", "Manual" };
 #define AUTO_PATTERN_MS 60000
+#define NIGHT_PATTERN_MS (5UL * 60 * 1000)
 #define AUTO_OFF_MS (15UL * 60 * 1000)  // Turn off after 15 minutes with no button presses
-#define MODE_PRESS_MS 1000  // Hold the bottom (power) button this long to switch auto/manual
+#define MODE_PRESS_MS 1000  // Hold the bottom (power) button this long to change mode
 #define OFF_PRESS_MS 1000   // Hold A this long (and release) to turn off; press A to turn on
-#define SETUP_PRESS_MS 3000 // Hold the top button this long to open the WiFi setup hotspot
+#define SETUP_PRESS_MS 3000 // Hold the top button this long to open the WiFi setup hotspot,
+                            // or, on the Layout pattern, to switch the hoop size
 #define LOW_BATTERY_MV 3650 // While off on battery, below this: deep sleep (WiFi off)
-bool autoMode = true;
+Mode mode = MODE_AUTO;  // Saved in flash: only the Bottom-button hold changes it
 unsigned long lastActivityTime = 0;  // Last button press or serial command, for auto-off
 unsigned long patternStartTime = 0;
 
@@ -975,12 +1223,58 @@ bool isFading = false;
 uint8_t fadeFromPattern = 0;
 unsigned long fadeStartTime = 0;
 CRGB ledsOld[NUM_LEDS];
+bool fadeFromSnapshot = false;  // Fade from ledsSnap instead of the old pattern
+CRGB ledsSnap[NUM_LEDS];
 
+bool isNightPattern(int p) { return patternList[p].kind == NIGHT; }
+
+// Whether the current mode plays pattern p (manual: all of them)
+bool modePlays(int p) {
+  if (mode == MODE_AUTO) return patternList[p].kind == DAY;
+  if (mode == MODE_NIGHT) return patternList[p].kind == NIGHT;
+  return true;
+}
+
+// Next pattern in the list that the current mode plays
 void nextPattern() {
-  goToPattern((currentPattern + 1) % NUM_PATTERNS);
+  int p = currentPattern;
+  do p = (p + 1) % NUM_PATTERNS; while (!modePlays(p));
+  goToPattern(p);
+}
+
+// Number shown for pattern p: "T1".. for test, "1".. for day, "N1".. for night
+String patternNumber(int p) {
+  int n = 0;
+  for (int i = 0; i <= p; i++) if (patternList[i].kind == patternList[p].kind) n++;
+  static const char* prefix[] = { "", "N", "T" };
+  return prefix[patternList[p].kind] + String(n);
+}
+
+// Pattern for a number as shown on the screen ("T1" or "5"), or -1
+int patternForNumber(const char *s) {
+  for (int i = 0; i < NUM_PATTERNS; i++) {
+    if (strcasecmp(s, patternNumber(i).c_str()) == 0) return i;
+  }
+  return -1;
+}
+
+// The first pattern the current mode plays
+int firstModePattern() {
+  for (int i = 0; i < NUM_PATTERNS; i++) if (modePlays(i)) return i;
+  return 0;
+}
+
+// Changes made by hand (button, mode change, serial) switch at once; only the
+// automatic changes in auto and night mode cross-fade
+void cutToPattern(int p) {
+  goToPattern(p);
+  isFading = false;
 }
 
 void goToPattern(int p) {
+  // Already mid-fade: fade from what's showing now (frozen), so nothing jumps
+  fadeFromSnapshot = isFading;
+  if (fadeFromSnapshot) for (int i = 0; i < NUM_LEDS; i++) ledsSnap[i] = leds[i];
   fadeFromPattern = currentPattern;
   currentPattern = p;
   patternStartTime = millis();
@@ -988,22 +1282,28 @@ void goToPattern(int p) {
   needsReset = true;
   isFading = true;
   fadeStartTime = millis();
-  Serial.printf("Pattern -> %d: %s\n", currentPattern, patternList[currentPattern].name);
+  Serial.printf("Pattern -> %s: %s\n", patternNumber(currentPattern).c_str(), patternList[currentPattern].name);
 }
 
 void renderPattern() {
   if (isFading) {
     unsigned long elapsed = millis() - fadeStartTime;
-    if (elapsed >= FADE_DURATION_MS) {
+    unsigned long fadeMs = (isNightPattern(currentPattern) || isNightPattern(fadeFromPattern))
+                               ? NIGHT_FADE_DURATION_MS : FADE_DURATION_MS;
+    if (elapsed >= fadeMs) {
       isFading = false;
     } else {
       // Render the outgoing pattern, save it, then render the incoming one and blend
-      patternList[fadeFromPattern].fn(false);
-      for (int i = 0; i < NUM_LEDS; i++) ledsOld[i] = leds[i];
+      if (fadeFromSnapshot) {
+        for (int i = 0; i < NUM_LEDS; i++) ledsOld[i] = ledsSnap[i];
+      } else {
+        patternList[fadeFromPattern].fn(false);
+        for (int i = 0; i < NUM_LEDS; i++) ledsOld[i] = leds[i];
+      }
       patternList[currentPattern].fn(needsReset);
       needsReset = false;
 
-      fract8 amount = (elapsed * 255) / FADE_DURATION_MS;
+      fract8 amount = (elapsed * 255) / fadeMs;
       for (int i = 0; i < NUM_LEDS; i++) {
         leds[i] = blend(ledsOld[i], leds[i], amount);
       }
@@ -1017,13 +1317,15 @@ void renderPattern() {
 
 // ===== SAVED SETTINGS =====
 // Brightness, speed and pattern are saved in flash whenever they change, and
-// restored at power-up. It always starts in auto mode. The pattern is saved by name, so adding or
+// restored at power-up, along with auto/manual mode (only the Bottom-button hold changes
+// it, never a restart or turning off and on). The pattern is saved by name, so adding or
 // reordering patterns doesn't restore the wrong one.
 void saveSettings() {
   prefs.begin("jlstate", false);
   prefs.putUChar("bright", brightnessIndex);
   prefs.putUChar("speed", speedIndex);
   prefs.putString("pattern", patternList[currentPattern].name);
+  prefs.putUChar("mode", mode);
   prefs.end();
 }
 
@@ -1032,11 +1334,12 @@ void loadSettings() {
   brightnessIndex = min((int)prefs.getUChar("bright", brightnessIndex), (int)NUM_BRIGHTNESS_LEVELS - 1);
   speedIndex = min((int)prefs.getUChar("speed", speedIndex), (int)NUM_SPEED_LEVELS - 1);
   String name = prefs.getString("pattern", "");
+  mode = (Mode)min((int)prefs.getUChar("mode", MODE_AUTO), (int)MODE_MANUAL);
   prefs.end();
 
-  currentPattern = 0;
+  currentPattern = firstModePattern();
   for (int i = 0; i < NUM_PATTERNS; i++) {
-    if (name == patternList[i].name) currentPattern = i;
+    if (name == patternList[i].name && modePlays(i)) currentPattern = i;
   }
 }
 
@@ -1102,7 +1405,6 @@ void powerOff(const char *why) {
 void powerOn() {
   if (lightsOn) return;
   lightsOn = true;
-  autoMode = true;  // Always starts in auto, as at power-up
   patternStartTime = millis();
   lastActivityTime = millis();
   needsReset = true;
@@ -1161,11 +1463,13 @@ void updateDisplay() {
 
   M5.Display.setTextSize(2);
   M5.Display.drawString("Jasper Lights", 10, 6);
-  M5.Display.setTextColor(autoMode ? GREEN : ORANGE);
-  M5.Display.drawString(autoMode ? "AUTO" : "MAN", autoMode ? 182 : 194, 6);
+  static const char* modeLabels[] = { "AUTO", "NIGHT", "MAN" };
+  static const uint16_t modeColors[] = { GREEN, RED, ORANGE };
+  M5.Display.setTextColor(modeColors[mode]);
+  M5.Display.drawRightString(modeLabels[mode], 234, 6);
 
   M5.Display.setTextColor(YELLOW);
-  M5.Display.drawString(String(currentPattern + 1) + " " + patternList[currentPattern].name, 10, 34);
+  M5.Display.drawString(patternNumber(currentPattern) + " " + patternList[currentPattern].name, 10, 34);
 
   // Brightness and speed: label plus one box per level, filled up to the current level
   M5.Display.setTextColor(WHITE);
@@ -1184,8 +1488,12 @@ void updateDisplay() {
     M5.Display.setTextColor(YELLOW);
     M5.Display.drawString("WiFi setup: join 'Jasper Lights Setup'", 4, 110);
     M5.Display.setTextColor(WHITE);
+  } else if (currentPattern == LAYOUT_PATTERN) {
+    M5.Display.setTextColor(YELLOW);
+    M5.Display.drawString(String("Hoop ") + hoopName() + "   Top hold 3 s: change hoop", 4, 110);
+    M5.Display.setTextColor(WHITE);
   } else {
-    M5.Display.drawString("M5 hold: off   Bottom hold: auto/manual", 4, 110);
+    M5.Display.drawString("M5 hold: off   Bottom hold: auto/night/man", 4, 110);
   }
   M5.Display.drawString("v" VERSION " by zatar", 10, 122);
   static const char *netNames[] = { "", "WiFi setup", "WiFi...", "No server", "Online" };
@@ -1205,10 +1513,20 @@ void nextSpeed() {
   setSpeed((speedIndex + 1) % NUM_SPEED_LEVELS);
 }
 
-void toggleAutoMode() {
-  autoMode = !autoMode;
-  patternStartTime = millis();  // A full minute on this pattern before auto moves on
-  Serial.println(autoMode ? "Auto mode" : "Manual mode");
+// Manual mode starts on the Layout test pattern; auto and night start on their first
+// pattern unless the current one is already theirs
+void setMode(int m) {  // A Mode (int, so the Arduino builder's prototype compiles)
+  mode = (Mode)m;
+  patternStartTime = millis();  // Full time on this pattern before moving on
+  Serial.printf("%s mode\n", modeNames[mode]);
+  if (mode == MODE_MANUAL) cutToPattern(LAYOUT_PATTERN);
+  else if (!modePlays(currentPattern)) cutToPattern(firstModePattern());
+  saveSettings();  // goToPattern() saves too, but not when the pattern stays
+}
+
+// Bottom-button hold: auto -> night -> manual -> auto
+void nextMode() {
+  setMode((mode + 1) % 3);
 }
 
 void nextBrightness() {
@@ -1267,6 +1585,29 @@ void resetRuns() {
   Serial.println("Map reset to defaults");
 }
 
+// Hoop size: the 9.5" map (defaultRuns[]), the 10.5" starting map (hoop105Runs[]),
+// or "tuned" if the map has been changed from either. Holding the Top button while
+// the Layout pattern shows switches between 9.5" and 10.5" (and drops any tuning).
+const char* hoopName() {
+  if (memcmp(runs, defaultRuns, sizeof(runs)) == 0) return "9.5\"";
+  if (memcmp(runs, hoop105Runs, sizeof(runs)) == 0) return "10.5\"";
+  return "tuned";
+}
+
+void setHoop105() {
+  memcpy(runs, hoop105Runs, sizeof(runs));
+  buildMap();
+  saveRuns();
+  needsReset = true;
+  Serial.println("Map set for a 10.5\" hoop (see BUILDIT.md)");
+}
+
+void toggleHoop() {
+  if (memcmp(runs, hoop105Runs, sizeof(runs)) == 0) resetRuns();
+  else setHoop105();
+  needsReset = true;
+}
+
 // Prints the map as C code, ready to paste over defaultRuns[]
 void printRuns() {
   Serial.println("\nconst Run defaultRuns[] = {");
@@ -1288,12 +1629,12 @@ void printRuns() {
 // ===== SERIAL TUNER =====
 // Type "tune" in the serial monitor (115200 baud, line ending on). Steps through each
 // run in strand order: the run being tuned is white with its first LED green and
-// last LED red; everything else shows dimly in its Segment Map color. Changing a
+// last LED red; everything else shows dimly in its Layout color. Changing a
 // run's end also moves the next run's start (and vice versa) if they were touching.
 void printTuneRun() {
   bool flip;
   uint8_t seg = segmentFor(runs[tuneRun].from, runs[tuneRun].to, flip);
-  Serial.printf("\nRun %d/%d: %s -> %s   (segment %s, %s in Segment Map)\n",
+  Serial.printf("\nRun %d/%d: %s -> %s   (segment %s, %s in Layout)\n",
                 tuneRun + 1, NUM_RUNS, nodeNames[runs[tuneRun].from], nodeNames[runs[tuneRun].to],
                 segmentNames[seg], segmentColorNames[seg]);
   Serial.printf("  start %d, end %d (%d LEDs)\n", runs[tuneRun].start, runs[tuneRun].end,
@@ -1492,22 +1833,25 @@ bool handleControl(const char *cmd) {
     powerOn();
   } else if (strcasecmp(cmd, "next") == 0) {
     powerOn();
-    nextPattern();  // Stays in auto or manual, like the A button
-  } else if (strcasecmp(cmd, "auto") == 0 || strcasecmp(cmd, "manual") == 0) {
+    nextPattern();  // Stays in the same mode, like the A button
+    isFading = false;  // By hand: no cross-fade
+  } else if (strcasecmp(cmd, "auto") == 0 || strcasecmp(cmd, "night") == 0 ||
+             strcasecmp(cmd, "manual") == 0) {
     powerOn();
-    bool wantAuto = (strcasecmp(cmd, "auto") == 0);
-    if (autoMode != wantAuto) toggleAutoMode();
+    Mode want = (tolower(*cmd) == 'a') ? MODE_AUTO : (tolower(*cmd) == 'n') ? MODE_NIGHT : MODE_MANUAL;
+    if (mode != want) setMode(want);
   } else if (strncasecmp(cmd, "pattern ", 8) == 0) {
     const char *arg = cmd + 8;
     int p = -1;
     for (int i = 0; i < NUM_PATTERNS; i++) {
       if (strcasecmp(arg, patternList[i].name) == 0) p = i;
     }
-    if (p < 0 && (n = atoi(arg)) >= 1 && n <= (int)NUM_PATTERNS) p = n - 1;
+    if (p < 0) p = patternForNumber(arg);
     if (p < 0) return false;
     powerOn();
-    autoMode = false;
-    if (p != currentPattern) goToPattern(p);
+    mode = MODE_MANUAL;
+    if (p != currentPattern) cutToPattern(p);
+    else saveSettings();
   } else if (strncasecmp(cmd, "bright ", 7) == 0) {
     if ((n = levelArg(cmd + 7, brightnessIndex, NUM_BRIGHTNESS_LEVELS)) < 0) return false;
     powerOn();
@@ -1525,12 +1869,14 @@ bool handleControl(const char *cmd) {
 
 void printHelp() {
   Serial.println("Commands: tune = tune the LED map, map = print the map,");
-  Serial.println("          reset = forget tuned map and use the defaults in the code");
+  Serial.println("          reset = forget tuned map and use the defaults in the code (9.5\" hoop),");
+  Serial.println("          hoop 10.5 / hoop 9.5 = use the map for that hoop size (BUILDIT.md),");
+  Serial.println("          hoop = show which map is in use");
   Serial.println("          show A-5 / show 1-2 = light a segment, run N = light run N (1-18),");
   Serial.println("          pixel N = light pixel N (0 = top) on every string, then + / - to step,");
   Serial.println("          skip R K = hide K LEDs at the top of string run R (negative: gap),");
   Serial.println("          off = back to patterns");
-  Serial.println("Control:  power on / power off, next, auto, manual, pattern N (or name),");
+  Serial.println("Control:  power on / power off, next, auto, night, manual, pattern N (or name),");
   Serial.println("          bright N / + / -, speed N / + / - (levels 1-6)");
 #if REMOTE_ENABLED
   Serial.println("WiFi:     wifi = status, wifi setup = open setup hotspot, wifi forget");
@@ -1555,6 +1901,9 @@ void handleCommand(char *cmd) {
     else if (strcasecmp(cmd, "tune") == 0) startTuning();
     else if (strcasecmp(cmd, "map") == 0) printRuns();
     else if (strcasecmp(cmd, "reset") == 0) resetRuns();
+    else if (strcasecmp(cmd, "hoop 10.5") == 0) setHoop105();
+    else if (strcasecmp(cmd, "hoop 9.5") == 0) resetRuns();
+    else if (strcasecmp(cmd, "hoop") == 0) Serial.printf("Hoop map: %s\n", hoopName());
     else if (strcasecmp(cmd, "off") == 0) stopShow();
     else if (strcasecmp(cmd, "fps") == 0) {
       fpsStartCount = showCount;
@@ -1685,9 +2034,11 @@ void setup() {
 
   netBegin();
   updateDisplay();
-  Serial.println("Jasper Lights v" VERSION " ready! M5: next pattern (hold: off), top: brightness, bottom: speed (hold: auto/manual)");
+  Serial.println("Jasper Lights v" VERSION " ready! M5: next pattern (hold: off), top: brightness, bottom: speed (hold: auto/night/manual)");
+  Serial.printf("Restart reason: %d (1 = power on, 3 = software, 4 = crash, 8 = deep sleep wake, 9 = brownout)\n",
+                (int)esp_reset_reason());
   Serial.printf("%s mode, starting with %s, brightness %d/%d, speed %d/%d\n",
-                autoMode ? "Auto" : "Manual", patternList[currentPattern].name,
+                modeNames[mode], patternList[currentPattern].name,
                 brightnessIndex + 1, NUM_BRIGHTNESS_LEVELS, speedIndex + 1, NUM_SPEED_LEVELS);
   printHelp();
 }
@@ -1739,7 +2090,8 @@ void loop() {
     } else if (SHOWING) {
       stopShow();
     } else {
-      nextPattern();  // Stays in auto or manual; nextPattern() restarts auto's minute
+      nextPattern();  // Stays in the same mode; nextPattern() restarts the mode's timer
+      isFading = false;  // By hand: no cross-fade
     }
     updateDisplay();
   }
@@ -1761,7 +2113,8 @@ void loop() {
     showLeds();
     return;
   }
-  if (autoMode && !tuning && !SHOWING && millis() - patternStartTime >= AUTO_PATTERN_MS) {
+  unsigned long patternMs = (mode == MODE_NIGHT) ? NIGHT_PATTERN_MS : AUTO_PATTERN_MS;
+  if (mode != MODE_MANUAL && !tuning && !SHOWING && millis() - patternStartTime >= patternMs) {
     nextPattern();
     updateDisplay();
   }
@@ -1770,9 +2123,11 @@ void loop() {
     updateDisplay();
   }
   if (M5.BtnB.wasHold()) {
-    netStartSetup();
+    if (currentPattern == LAYOUT_PATTERN) toggleHoop();  // Hoop size, no computer needed
+    else netStartSetup();
+    updateDisplay();
   }
-  // Bottom (power) button: click = speed, hold 1 s = auto/manual (wasHold() fires at
+  // Bottom (power) button: click = speed, hold 1 s = next mode (wasHold() fires at
   // 1 s while still held, so the screen changes at once). Holding it
   // ~6 s still powers the M5 off in hardware.
   if (M5.BtnPWR.wasClicked()) {
@@ -1780,7 +2135,7 @@ void loop() {
     updateDisplay();
   }
   if (M5.BtnPWR.wasHold() && !tuning && !SHOWING) {
-    toggleAutoMode();
+    nextMode();
     updateDisplay();
   }
 

@@ -4,28 +4,34 @@ LED controller for an M5StickC Plus2 driving a 200-LED WS2811 strand wrapped aro
 
 ## Use
 
-Short version for everyday use: [USER_GUIDE.md](USER_GUIDE.md).
+Short version for everyday use: [USER_GUIDE.md](USER_GUIDE.md). Building a new copy (on a 10.5" hoop): [BUILDIT.md](BUILDIT.md).
 
-The lights start in **auto mode**: a new pattern every minute (`AUTO_PATTERN_MS`), always in the same order (numbered on the screen). Patterns cross-fade over 1.5 s.
+There are three modes, shown at the top right of the screen:
+
+- **AUTO**: the day patterns, a new one every minute (`AUTO_PATTERN_MS`), always in the same order (numbered on the screen).
+- **NIGHT**: the night patterns (deep red and amber, dim; see [Night mode](#night-mode)), a new one every 5 minutes (`NIGHT_PATTERN_MS`).
+- **MAN** (manual): stays on one pattern. The M5 button steps through every pattern: test, day and night. Switching to manual starts on **T1 Layout**.
+
+Only holding the Bottom button changes the mode. The mode is saved, so a restart or turning off and on keeps it. The automatic pattern changes in auto and night cross-fade (1.5 s, or 8 s for night patterns); changes made by hand (M5 button, mode change, serial `next` / `pattern`) switch at once.
 
 - **A button** (big front M5 button) does everything important:
-  - **Short press**: next pattern. It stays in auto or manual mode; in auto, the next change comes a full minute later. The screen shows AUTO or MAN.
+  - **Short press**: next pattern. It stays in the same mode; in auto and night, the time on the new pattern starts over.
   - **Hold 1 s** and release: turn **off** (LEDs dark, screen off, ESP32 in deep sleep). Once it's held long enough the screen says *Release to turn OFF*.
   - **Press while off**: turn back on.
-- **Top button** (side button nearest the top, holding the M5 with the screen facing you and the writing upright): cycle through 6 brightness levels (4, 8, 15, 25, 40, 60), then back to the lowest. Starts at level 4 (25).
-- **Bottom button** (the other side button; also the M5's power button): **hold 1 s** to switch between **auto and manual mode**. It switches (and the screen shows AUTO or MAN) as soon as 1 s is reached, so there's no reason to keep holding toward the ~6 s hardware power-off. Short press: cycle through 6 speed levels: 0.4x, 1x, 2x, 3.5x, 6x, 10x. Starts at level 2 (1x, the speed the patterns were designed at). Every pattern scales its motion by this, except the cross-fade and Map Check. Holding it ~6 s still turns the M5 off in hardware.
+- **Top button** (side button nearest the top, holding the M5 with the screen facing you and the writing upright): cycle through 6 brightness levels (4, 8, 15, 25, 40, 60), then back to the lowest. Starts at level 4 (25). On the Layout test pattern, **hold 3 s** to switch the map between the 9.5" and 10.5" hoop (see [Hoop sizes](#hoop-sizes)).
+- **Bottom button** (the other side button; also the M5's power button): **hold 1 s** to go to the next mode: **Auto → Night → Manual → Auto**. It switches (and the screen shows the new mode) as soon as 1 s is reached, so there's no reason to keep holding toward the ~6 s hardware power-off. Short press: cycle through 6 speed levels: 0.4x, 1x, 2x, 3.5x, 6x, 10x. Starts at level 2 (1x, the speed the patterns were designed at). Every pattern scales its motion by this, except the cross-fade and Map Check. Holding it ~6 s still turns the M5 off in hardware.
 
 The screen shows the current pattern, and brightness and speed as rows of boxes.
 
 It **turns itself off after 15 minutes** without button presses or serial commands (`AUTO_OFF_MS`).
 
-Brightness, speed and the current pattern are saved in flash whenever they change and restored at power-up or when turned back on. It always starts in auto mode.
+Brightness, speed, the current pattern and the mode are saved in flash whenever they change and restored at power-up or when turned back on. At startup the serial monitor shows why it restarted (`esp_reset_reason()`: 1 power on, 4 crash, 8 woken from off, 9 brownout).
 
 Off is a deep sleep. It keeps the M5's power-hold pin on, so the M5 wakes with the A button instead of needing the Bottom (power) button. The Plus2 can't switch off its 5V output in software, so the LED strip stays powered (dark) while off and its idle current is the main battery drain.
 
 ## Serial control
 
-The serial monitor (115200 baud) takes the same controls as the buttons: `power on`, `power off`, `next`, `auto`, `manual`, `pattern N` or `pattern NAME`, `bright N` / `+` / `-`, `speed N` / `+` / `-` (levels 1-6). Anything but `power off` also turns the lights on. See `handleControl()`.
+The serial monitor (115200 baud) takes the same controls as the buttons: `power on`, `power off`, `next`, `auto`, `night`, `manual`, `pattern N` (the number on the screen: `1`-`17`, `N1`-`N5` or `T1`-`T2`) or `pattern NAME`, `bright N` / `+` / `-`, `speed N` / `+` / `-` (levels 1-6). Anything but `power off` also turns the lights on. See `handleControl()`.
 
 ## WiFi remote control (built, but turned off)
 
@@ -37,6 +43,8 @@ With it on: the Top button held 3 s opens a **Jasper Lights Setup** hotspot for 
 
 | # | Name           | Description                                        |
 |---|----------------|----------------------------------------------------|
+| T1 | Layout        | Test, manual only: each string and ring arc in its own fixed color (the same on every pass of the strand), the first LED of each run white. For routing the strand on a new build |
+| T2 | Map Check     | Test, manual only: red/green/blue, then white dots moving down all strings together |
 | 1 | Solid          | Whole strand fades slowly through the rainbow      |
 | 2 | Cone Stripes   | Black & white: soft white bands drifting down (sometimes up) all strings; the ring glows as each arrives |
 | 3 | Rainbow Spiral | Rainbow around the ring, twisting up the strings, slowly turning |
@@ -59,7 +67,24 @@ The order is `patternList[]` in the code.
 
 Cone Stripes, Rainbow Spiral, Falling Rings, Pinwheel, Ripples, Rising Rainbow, Slow Orbit, B&W Spiral and Strings & Ring use the structure map; the others treat the strand as one long line. The black & white ones are high contrast, which newborns see best.
 
-Test patterns for checking the map (**Segment Map**: each segment in a fixed color; **Map Check**: red/green/blue then white dots moving down all strings) are left out of the rotation. Set `INCLUDE_TEST_PATTERNS` to 1 at the pattern list to include them.
+Each entry in `patternList[]` is `DAY` (the default), `NIGHT` or `TEST`. Auto plays the day ones, night the night ones, and manual all of them. Switching to auto or night from a pattern that mode doesn't play goes to its first one. The test patterns come first, so manual starts on T1 Layout; their use is described in [BUILDIT.md](BUILDIT.md).
+
+### Night mode
+
+Asked for by Jasper's parents for his room at night: colors around RGB (60, 15, 0), meaning deep reds and ambers (oranges and deep yellows added for variety), at a PWM duty of about 8-20%. Blue light, and to a lesser extent green, disturbs an infant's sleep rhythm (it suppresses melatonin); dim red and amber disturb it least.
+
+| # | Name           | Description                                        |
+|---|----------------|----------------------------------------------------|
+| N1 | Ember Breathe  | Whole strand slowly breathing (~6 s), drifting between red, amber, orange and deep yellow |
+| N2 | Ember Twinkle  | Red, amber, orange and deep yellow embers slowly fading in and out on black |
+| N3 | Amber Orbit    | One or two soft glows circling the structure, their colors drifting between red and deep orange |
+| N4 | Amber Ripples  | Slow waves drifting down the strings, orange at one end turning red at the other, slowly swapping |
+| N5 | Falling Embers | A ring of ember light slowly sliding down all strings onto the ring |
+
+- **Colors**: `emberColor(warmth, v)` makes everything. Blue is always 0. Warmth 0 is pure red, about 105 is amber with green at 1/4 of red at the LEDs (their 60:15), and 255 is a deep yellow-orange (green at 60% of red). Night patterns get full color correction at every brightness (day patterns fade it in, see [Smooth fades](#smooth-fades)); without it, dim ambers looked yellow.
+- **Brightness**: night patterns use `nightBrightnessLevels[]` instead of the day levels: 4-58, so the brightest LEDs are on about 1.5, 2.5, 4, 7, 12 or 20% of the time. The Top button picks among these, at the same level number as by day. (Full pattern value tops out at 225/255 after gamma, so duty = level × 225 / 255².) At the dimmest levels each LED has only a few steps, so green can only be 0, 1 or 2 steps: colors come out as a few distinct shades (red, orange, yellow), and an LED fading in or out may change shade in its lowest steps.
+- **Speed**: night patterns use `nightSpeedLevels[]`: 0.25x to 3.5x of their design speed, which is already slow (a 6 s breath, a 35 s orbit), so even the fastest stays gentle.
+- **No jumps**: automatic cross-fades to or from a night pattern take 8 s (`NIGHT_FADE_DURATION_MS`); a new one starting mid-fade fades from what's showing. Night colors round green *down* at the LED (`showLeds()`): green looks far brighter than red, so at the first step or two a green rounded up to match red looked green rather than orange. Brightness changes, including between day and night levels, ease in over about a second (`brightSmooth`). Moving glows and waves are tracked in fractions of an LED, so they glide.
 
 Each time a pattern is selected it picks new random speed, direction and spacing.
 
@@ -84,20 +109,24 @@ The strand runs `A → 5 → 4 → 3 → A → 4 → 3 → 2 → 1 → A → 2 �
 
 Patterns should check `ledSeg[i] == SEG_NONE` and leave those LEDs black. Doubled segments get the same values on every copy, so they look like one segment.
 
-Segment Map colors: strings A-1..A-6 are red, yellow, green, cyan, blue, magenta; arcs 1-2..6-1 are orange, lime, sea green, azure, violet, pink.
+Layout colors (`segmentColor()`): strings A-1..A-6 are red, yellow, green, cyan, blue, magenta; arcs 1-2..6-1 are azure, violet, pink, orange, lime, spring green. Each arc's hue is opposite, on the color wheel, to the midpoint of its two strings, so it contrasts with both.
 
 ### Tuning the map
 
 `defaultRuns[]` holds the map as tuned on the real structure (2026-09-26), including skips of -2 on A-3 and -3 on A-6. If the LEDs are moved or re-hung, re-tune: open the serial monitor (115200 baud, with a line ending) and type `tune`. For each run, in strand order:
 
-- The run is lit white, its **first LED green** and **last LED red**. Everything else shows dimly in its Segment Map color.
+- The run is lit white, its **first LED green** and **last LED red**. Everything else shows dimly in its Layout color.
 - **Enter** or `y` (or the A button): accept and go to the next run
 - `s N` / `e N`: set the start / end LED. `N M`: set both.
 - `b`: back one run, `q`: finish early
 
 Changing a run's end also moves the next run's start if they were touching (and the same for start). When you finish, the map is saved to flash and printed as C code; paste it over `defaultRuns[]` to make it permanent. A saved map overrides `defaultRuns[]` until you type `reset`.
 
-Serial commands outside tuning: the controls under [Serial control](#serial-control) (`next`, `speed N`, `bright +`, …), `fps` (strip refresh rate), `tune`, `map` (print the current map as C code), `reset` (forget the saved map and use `defaultRuns[]`).
+### Hoop sizes
+
+`defaultRuns[]` is the map for the original 9.5" ring. `hoop105Runs[]` is a starting map for a copy on a 10.5" hoop with 6.5" strings, the same strand path with 13 LEDs per string and 10 per arc (planned, not yet tuned on a real build; see [BUILDIT.md](BUILDIT.md)). Switch with serial `hoop 10.5` / `hoop 9.5` (`hoop` shows which is in use), or hold the Top button 3 s while T1 Layout is showing. Either saves the chosen map to flash, replacing any tuned map; `hoop 9.5` is the same as `reset`. After switching, tune as usual.
+
+Serial commands outside tuning: the controls under [Serial control](#serial-control) (`next`, `speed N`, `bright +`, …), `fps` (strip refresh rate), `tune`, `map` (print the current map as C code), `reset` (forget the saved map and use `defaultRuns[]`), `hoop 10.5` / `hoop 9.5` / `hoop`.
 
 ### Checking the map
 
@@ -108,6 +137,10 @@ Serial commands outside tuning: the controls under [Serial control](#serial-cont
 - `off` or the A button: back to the patterns.
 
 If you've lost track of which point is which, `show A-1`, `show A-2`, … find the points and which way the numbers go around the ring.
+
+## Updating someone else's M5 (Windows, nothing to install)
+
+`./make_update.sh` builds `dist/Jasper_Lights_Update_v<version>.zip` (git ignores `dist/`). It holds Espressif's standalone `esptool.exe` (v4.8.1, downloaded once), the four firmware files and `Update Jasper Lights.bat`; the batch file and the README inside come from `updater/`. The recipient unzips it, plugs in the M5 and double-clicks the batch file. It finds the M5's USB port (CH9102 chip) with PowerShell, falling back to esptool's own search, and flashes at 1500000 baud, retrying at 115200. (921600 garbled on the CH9102.) It writes only the bootloader, partition table, boot_app0 and program, at the same addresses as an Arduino upload, so the saved settings and LED map in NVS are kept. Tested on a Mac with the same files and esptool command; not yet on Windows.
 
 ## Hardware config (top of `jasper_lights.ino`)
 
