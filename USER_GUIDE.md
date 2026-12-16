@@ -55,6 +55,11 @@ These are for building or checking the light; auto and night never show them. Se
 - **T1 Layout**: each part of the frame in its own still color, with a white light where each stretch of the strand starts. Holding the **Top** button 3 s here switches the hoop size (9.5" or 10.5", shown at the bottom of the screen). Only do this when building a new one.
 - **T2 Map Check**: red, green, blue, then white dots sliding down.
 
+## Fastening and diffusing the lights
+
+- **Fasten with small zip ties.** Use them to hold the strand to the wooden hoop, the strips that lie side by side on a diagonal to each other and their cord, and everything at the top point A. **Trim each zip tie carefully**: cut it flush and feel for sharp edges, since the light hangs over a baby. See [BUILDIT.md](BUILDIT.md) for the full build.
+- **Diffusing (optional).** You can put any baby-safe tubing or sleeve around the strand to soften the light, for example frosted silicone tubing. It also makes the dimmest night settings look smoother.
+
 ## Remembered settings
 
 Brightness, speed, the mode and the current pattern are remembered when it's turned off or loses power.

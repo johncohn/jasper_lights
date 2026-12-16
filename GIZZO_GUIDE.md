@@ -42,6 +42,10 @@ Make each bend at a point, not in the middle of a color.
 - If a diagonal's color runs past the hoop or stops short of it, adjust that cord.
 - Work from LED 0 onwards.
 
+**Fasten** the strand to the wooden hoop, the side-by-side strips of each diagonal to each other and their cord, and everything at A, using **small zip ties**. Hold things with tape until everything lines up, then zip-tie. **Trim each zip tie carefully**, flush, and feel for sharp edges: it hangs over a baby.
+
+**Diffusing (optional):** you can put any baby-safe tubing or sleeve around the strand to soften the light, for example frosted silicone tubing. Slide it on before attaching the strand. It also makes the dimmest night settings look smoother.
+
 The two 100-LED strings join 3 LEDs up from the hoop on the way back up A-2. The 5 spare LEDs at the end stay dark: tuck them away at A.
 
 **Check:** press **M5** for **T2 Map Check**. It shows all red, then green, then blue, then white dots sliding down every diagonal together. Every LED should match the color, and all the dots should reach the hoop at the same time. When it looks right, hold **Bottom** 1 s twice to get to **AUTO**.

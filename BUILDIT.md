@@ -18,7 +18,7 @@ These steps build a new copy of the hanging light on a **10.5" hoop**, using the
 
 - **A** is a small ring at the top that the whole thing hangs from.
 - **Points 1-6** are six marks evenly spaced around the hoop, 60° apart, about **5.5"** apart along the hoop. Number them in order around the hoop. If the numbers go the wrong way round, patterns just turn the other way.
-- **Diagonals A-1 … A-6** are six cords from A down to the points, each **6.5"** long from the A ring to the hoop. That makes a shallow cone about 4" tall. The LED strand is taped or tied along the cords.
+- **Diagonals A-1 … A-6** are six cords from A down to the points, each **6.5"** long from the A ring to the hoop. That makes a shallow cone about 4" tall. The LED strand is fastened along the cords with small zip ties.
 - **Rim arcs 1-2, 2-3, 3-4, 4-5, 5-6, 6-1** are the stretches of hoop between neighbouring points.
 
 The diagonals are only a little longer than the hoop's radius (5.25") because the strand has to cover everything: 7 passes down or up a diagonal and 11 passes along the rim. At 10 LEDs per rim arc and 13 per diagonal, that uses 199 of the 200 LEDs. Longer diagonals (a taller cone) would need a longer strand.
@@ -101,13 +101,25 @@ Leave it on Layout while you work. Layout doesn't time out to other patterns, bu
 Work through the runs in the table, in order, starting at A with LED 0.
 
 1. The **white LED** of each run goes just past the point the run starts from: just below A for a run going down, or just past the point for a run along the rim or up a diagonal.
-2. Lay the run's color along its part of the frame, and tie it down at both ends.
+2. Lay the run's color along its part of the frame, and fasten it at both ends (see [Fastening and diffusing](#fastening-and-diffusing)).
 3. The run's **last colored LED** should end just before the next point. The next white LED (the next run's start) goes just past that point.
 4. Where the strand turns at a point, make the bend there, not in the middle of a color.
 
 At **A**, the strand comes up one diagonal and goes straight down the next (runs 4 → 5, 9 → 10 and 14 → 15). After run 9, the first string ends at A: connect the second string with the jumper there, so run 10 starts at the top of A-2.
 
 Where a part is covered more than once (A-5, and the rim arcs 1-2, 2-3, 3-4 and 6-1), lay the later pass right alongside the earlier one.
+
+### Fastening and diffusing
+
+**Fasten with small zip ties.** Use them to hold:
+
+- the strand to the wooden hoop,
+- the strips that lie side by side on a diagonal, to each other and to their cord,
+- everything at the top point A.
+
+While you're still adjusting, hold things with tape or twist ties; put the zip ties on once everything lines up. **Trim every zip tie carefully.** Cut the tail flush with flush cutters, then run a finger over each one to make sure no sharp edge is left. The light hangs over a baby, so nothing should be able to scratch.
+
+**Diffusing (optional).** To soften the lights, you can put any sort of baby-safe tubing or sleeve around the strand, for example translucent or frosted silicone tubing. Slide tubing on before you attach the strand. It also makes the dimmest night settings look smoother.
 
 ### 4. Adjust
 

@@ -21,7 +21,7 @@ Gizzo's M5 runs its own firmware, built with `./upload.sh --gizzo` or `./make_up
 
 - **A** is a small ring at the top that the whole thing hangs from.
 - **Points 1-5** are five marks evenly spaced around the hoop, 72° apart. Number them in order around the hoop. If the numbers go the wrong way round, patterns just turn the other way.
-- **Diagonals A-1 … A-5** are five cords from A down to the points. The LED strand is taped or tied along the cords.
+- **Diagonals A-1 … A-5** are five cords from A down to the points. The LED strand is fastened along the cords with small zip ties.
 - **Rim arcs 1-2, 2-3, 3-4, 4-5, 5-1** are the stretches of hoop between neighbouring points.
 
 ## Sizes
@@ -109,13 +109,25 @@ Leave it on Layout while you work. Layout doesn't time out to other patterns, bu
 Work through the runs in the table, in order, starting at A with LED 0.
 
 1. The **white LED** of each run goes just past the point the run starts from: just below A for a run going down, or just past the point for a run along the rim or up a diagonal.
-2. Lay the run's color along its part of the frame, and tie it down at both ends.
+2. Lay the run's color along its part of the frame, and fasten it at both ends (see [Fastening and diffusing](#fastening-and-diffusing)).
 3. The run's **last colored LED** should end just before the next point. The next white LED (the next run's start) goes just past that point.
 4. Where the strand turns at a point, make the bend there, not in the middle of a color.
 
 - **The hoop (runs 2-6):** after coming down A-1, the strand goes once round the hoop in order 1 → 2 → 3 → 4 → 5 and back to 1. It bends at each point but doesn't leave the hoop.
 - **Hairpins at the hoop (runs 8-15):** at points 2-5 the strand comes down a diagonal and turns straight back up it. Lay the upward pass right alongside the downward one, so the two strips of the same color sit side by side.
 - **At A:** the strand comes up one diagonal and goes straight down the next (runs 7 → 8, 9 → 10, 11 → 12 and 13 → 14). Tuck the spare LEDs at the end out of sight at A.
+
+### Fastening and diffusing
+
+**Fasten with small zip ties.** Use them to hold:
+
+- the strand to the wooden hoop,
+- the strips that lie side by side on a diagonal, to each other and to their cord,
+- everything at the top point A.
+
+While you're still adjusting, hold things with tape or twist ties; put the zip ties on once everything lines up. **Trim every zip tie carefully.** Cut the tail flush with flush cutters, then run a finger over each one to make sure no sharp edge is left. The light hangs over a baby, so nothing should be able to scratch.
+
+**Diffusing (optional).** To soften the lights, you can put any sort of baby-safe tubing or sleeve around the strand, for example translucent or frosted silicone tubing. Slide tubing on before you attach the strand. It also makes the dimmest night settings look smoother.
 
 ### 4. Adjust
 
