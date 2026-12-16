@@ -353,8 +353,9 @@ struct Run {
 };
 
 #ifdef GIZZO
-// Gizzo's light, on the same 9.5" ring with ~7" diagonals: 14 LEDs per diagonal
-// pass, 54 around the ring. A starting map: not yet tuned on a real build.
+// Gizzo's light. Its hoop is sized to fit the strand (see GIZZO_GUIDE.md), so every
+// diagonal pass is 14 LEDs and every ring arc 11. A starting map: tune it to the
+// real build if needed.
 const Run defaultRuns[] = {
   // from, to, start, end, skip
   {NODE_A, 1,   0,  13},
@@ -362,38 +363,17 @@ const Run defaultRuns[] = {
   {2, 3,       25,  35},
   {3, 4,       36,  46},
   {4, 5,       47,  57},
-  {5, 1,       58,  67},
-  {1, NODE_A,  68,  81},
-  {NODE_A, 2,  82,  95},
-  {2, NODE_A,  96, 109},  // The two 100-LED strings join between LEDs 99 and 100
-  {NODE_A, 3, 110, 123},
-  {3, NODE_A, 124, 137},
-  {NODE_A, 4, 138, 151},
-  {4, NODE_A, 152, 165},
-  {NODE_A, 5, 166, 179},
-  {5, NODE_A, 180, 193},
-  // LEDs 194-199 are past the end, at A
-};
-
-// The same path on a 10.5" hoop with 6.5" diagonals: 13 LEDs per diagonal pass,
-// 12 per ring arc
-const Run hoop105Runs[] = {
-  {NODE_A, 1,   0,  12},
-  {1, 2,       13,  24},
-  {2, 3,       25,  36},
-  {3, 4,       37,  48},
-  {4, 5,       49,  60},
-  {5, 1,       61,  72},
-  {1, NODE_A,  73,  85},
-  {NODE_A, 2,  86,  98},
-  {2, NODE_A,  99, 111},  // The two 100-LED strings join between LEDs 99 and 100
-  {NODE_A, 3, 112, 124},
-  {3, NODE_A, 125, 137},
-  {NODE_A, 4, 138, 150},
-  {4, NODE_A, 151, 163},
-  {NODE_A, 5, 164, 176},
-  {5, NODE_A, 177, 189},
-  // LEDs 190-199 are past the end, at A
+  {5, 1,       58,  68},
+  {1, NODE_A,  69,  82},
+  {NODE_A, 2,  83,  96},
+  {2, NODE_A,  97, 110},  // The two 100-LED strings join between LEDs 99 and 100
+  {NODE_A, 3, 111, 124},
+  {3, NODE_A, 125, 138},
+  {NODE_A, 4, 139, 152},
+  {4, NODE_A, 153, 166},
+  {NODE_A, 5, 167, 180},
+  {5, NODE_A, 181, 194},
+  // LEDs 195-199 are past the end, at A
 };
 #else
 const Run defaultRuns[] = {
@@ -449,7 +429,9 @@ const Run hoop105Runs[] = {
 #endif
 
 #define NUM_RUNS (sizeof(defaultRuns) / sizeof(defaultRuns[0]))
+#ifndef GIZZO
 static_assert(sizeof(hoop105Runs) == sizeof(defaultRuns), "hoop105Runs needs the same runs as defaultRuns");
+#endif
 Run runs[NUM_RUNS];
 const char* nodeNames[] = { "A", "1", "2", "3", "4", "5", "6" };
 
@@ -1574,7 +1556,12 @@ void updateDisplay() {
     M5.Display.setTextColor(WHITE);
   } else if (currentPattern == LAYOUT_PATTERN) {
     M5.Display.setTextColor(YELLOW);
+#ifdef GIZZO
+    bool builtIn = memcmp(runs, defaultRuns, sizeof(runs)) == 0;
+    M5.Display.drawString(builtIn ? "Map: standard" : "Map: tuned", 4, 110);
+#else
     M5.Display.drawString(String("Hoop ") + hoopName() + "   Top hold 3 s: change hoop", 4, 110);
+#endif
     M5.Display.setTextColor(WHITE);
   } else {
     M5.Display.drawString("M5 hold: off   Bottom hold: auto/night/man", 4, 110);
@@ -1669,6 +1656,7 @@ void resetRuns() {
   Serial.println("Map reset to defaults");
 }
 
+#ifndef GIZZO  // Gizzo's light has one map: its hoop is sized to fit
 // Hoop size: the 9.5" map (defaultRuns[]), the 10.5" starting map (hoop105Runs[]),
 // or "tuned" if the map has been changed from either. Holding the Top button while
 // the Layout pattern shows switches between 9.5" and 10.5" (and drops any tuning).
@@ -1691,6 +1679,7 @@ void toggleHoop() {
   else setHoop105();
   needsReset = true;
 }
+#endif
 
 // Prints the map as C code, ready to paste over defaultRuns[]
 void printRuns() {
@@ -1953,9 +1942,13 @@ bool handleControl(const char *cmd) {
 
 void printHelp() {
   Serial.println("Commands: tune = tune the LED map, map = print the map,");
+#ifdef GIZZO
+  Serial.println("          reset = forget tuned map and use the defaults in the code,");
+#else
   Serial.println("          reset = forget tuned map and use the defaults in the code (9.5\" hoop),");
   Serial.println("          hoop 10.5 / hoop 9.5 = use the map for that hoop size (" BUILD_GUIDE "),");
   Serial.println("          hoop = show which map is in use");
+#endif
   Serial.println("          show A-5 / show 1-2 = light a segment, run N = light run N (" RUN_RANGE "),");
   Serial.println("          pixel N = light pixel N (0 = top) on every string, then + / - to step,");
   Serial.println("          skip R K = hide K LEDs at the top of string run R (negative: gap),");
@@ -1985,9 +1978,11 @@ void handleCommand(char *cmd) {
     else if (strcasecmp(cmd, "tune") == 0) startTuning();
     else if (strcasecmp(cmd, "map") == 0) printRuns();
     else if (strcasecmp(cmd, "reset") == 0) resetRuns();
+#ifndef GIZZO
     else if (strcasecmp(cmd, "hoop 10.5") == 0) setHoop105();
     else if (strcasecmp(cmd, "hoop 9.5") == 0) resetRuns();
     else if (strcasecmp(cmd, "hoop") == 0) Serial.printf("Hoop map: %s\n", hoopName());
+#endif
     else if (strcasecmp(cmd, "off") == 0) stopShow();
     else if (strcasecmp(cmd, "fps") == 0) {
       fpsStartCount = showCount;
@@ -2207,8 +2202,11 @@ void loop() {
     updateDisplay();
   }
   if (M5.BtnB.wasHold()) {
+#ifndef GIZZO
     if (currentPattern == LAYOUT_PATTERN) toggleHoop();  // Hoop size, no computer needed
-    else netStartSetup();
+    else
+#endif
+    netStartSetup();
     updateDisplay();
   }
   // Bottom (power) button: click = speed, hold 1 s = next mode (wasHold() fires at
