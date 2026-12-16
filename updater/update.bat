@@ -1,12 +1,12 @@
 @echo off
-rem Jasper Lights updater for Windows, made by make_update.sh. Writes the firmware in
+rem @LIGHT@ updater for Windows, made by make_update.sh. Writes the firmware in
 rem files\ to the M5 with Espressif's standalone esptool.exe. Settings are kept.
 setlocal
-title Jasper Lights updater
+title @LIGHT@ updater
 cd /d "%~dp0files"
 
 echo.
-echo   Jasper Lights updater  (version @VERSION@)
+echo   @LIGHT@ updater  (version @VERSION@)
 echo   ==========================================
 echo.
 echo   1. Plug the M5 into this laptop with its USB-C cable.
@@ -29,7 +29,7 @@ if defined PORT (
 echo   Updating. This takes about a minute: don't unplug the M5.
 echo.
 
-set FILES=0x1000 bootloader.bin 0x8000 partitions.bin 0xe000 boot_app0.bin 0x10000 jasper_lights.bin
+set FILES=0x1000 bootloader.bin 0x8000 partitions.bin 0xe000 boot_app0.bin 0x10000 firmware.bin
 set OPTS=--chip esp32 %PORTARG% --before default_reset --after hard_reset write_flash -z --flash_mode keep --flash_freq keep --flash_size keep
 
 esptool.exe --baud 1500000 %OPTS% %FILES%
@@ -56,7 +56,7 @@ exit /b 1
 :done
 echo.
 echo   ==========================================
-echo   Done! Jasper Lights @VERSION@ is installed.
+echo   Done! @LIGHT@ @VERSION@ is installed.
 echo   The M5 restarts by itself. You can unplug it.
 echo   ==========================================
 echo.

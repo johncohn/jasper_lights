@@ -23,7 +23,7 @@
 #define TOPIC_STATE    "jasperlights/state"
 #define TOPIC_PATTERNS "jasperlights/patterns"
 #define TOPIC_ONLINE   "jasperlights/online"
-#define SETUP_AP_NAME  "Jasper Lights Setup"
+#define SETUP_AP_NAME  LIGHT_NAME " Setup"
 
 // Roots the broker's certificate may chain to: DigiCert (EMQX Cloud) and
 // Let's Encrypt. Several in one string is fine; any match is accepted.
@@ -154,7 +154,7 @@ static void netTask(void *) {
   WiFi.mode(WIFI_STA);
   WiFi.setHostname("jasper-lights");
   wm.setConfigPortalBlocking(false);
-  wm.setTitle("Jasper Lights");
+  wm.setTitle(LIGHT_NAME);
   const char *menu[] = { "wifi" };
   wm.setMenu(menu, 1);
   bool portal = false;

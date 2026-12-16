@@ -8,11 +8,16 @@
 # Usage: ./upload.sh            (finds the M5's USB port)
 #        ./upload.sh <port>
 #        ./upload.sh --compile  (build only)
+#        ./upload.sh --gizzo [...]  (Gizzo's five-diagonal light instead of Jasper's)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 FQBN=m5stack:esp32:m5stack_stickc_plus2
 FLAGS="-DFASTLED_RMT_STATIC_ALLOCATION=1 -DFASTLED_RMT_MEM_BLOCKS=8"
+if [[ "${1:-}" == "--gizzo" ]]; then
+  FLAGS="$FLAGS -DGIZZO"
+  shift
+fi
 ARGS=(--fqbn "$FQBN" --build-property "compiler.cpp.extra_flags=$FLAGS"
       --build-property "compiler.c.extra_flags=$FLAGS")
 

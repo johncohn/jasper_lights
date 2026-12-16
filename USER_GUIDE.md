@@ -1,5 +1,9 @@
 # Jasper Lights: User Guide
 
+<img src="images/repo_qr.png" alt="QR code linking to github.com/johncohn/jasper_lights" width="110" align="right" class="qr">
+
+**Code, full guides and updates:** scan the QR code, or go to [github.com/johncohn/jasper_lights](https://github.com/johncohn/jasper_lights).
+
 ## Buttons
 
 Hold the M5 with the screen facing you and the writing upright. The big button under the screen is the **M5 button**; the two side buttons are **Top** and **Bottom**.

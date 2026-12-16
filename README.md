@@ -128,6 +128,10 @@ Changing a run's end also moves the next run's start if they were touching (and 
 
 Serial commands outside tuning: the controls under [Serial control](#serial-control) (`next`, `speed N`, `bright +`, …), `fps` (strip refresh rate), `tune`, `map` (print the current map as C code), `reset` (forget the saved map and use `defaultRuns[]`), `hoop 10.5` / `hoop 9.5` / `hoop`.
 
+### Gizzo's light (five diagonals)
+
+The same code also builds **Gizzo Lights**, a five-diagonal variation with a neater strand path: `A → 1 → 2 → 3 → 4 → 5 → 1 → A → 2 → A → 3 → A → 4 → A → 5 → A`. The strand goes once round the ring and down and back up every diagonal, so each diagonal has two matching strips and the ring has no overlaps. Building with `-DGIZZO` (`./upload.sh --gizzo`, `./make_update.sh gizzo`) sets `NUM_POINTS` to 5, the name on the screen to *Gizzo Lights*, and selects Gizzo's run tables: 15 runs, 14 LEDs per diagonal pass and 54 round the 9.5" ring (194 LEDs), or 13 and 60 on a 10.5" hoop (190 LEDs). It also uses Gizzo's Layout colors (`segmentHues[]`: one color per diagonal, and the whole ring cyan, since it's one pass with no overlaps) and two white wedges in Pinwheel. These are starting maps, tested on an M5 but not yet tuned on a real build. Without the flag the build is Jasper's, unchanged. The short build-and-use guide is [GIZZO_GUIDE.md](GIZZO_GUIDE.md) (PDF: `Gizzo_Lights_Setup_and_Use.pdf`); the detailed build guide is [BUILDIT_GIZZO.md](BUILDIT_GIZZO.md).
+
 ### Checking the map
 
 - `show A-5` / `show 1-2`: lights every run covering that segment in white, with **green at the segment's start** and **red at its end** as the map understands them. Strings start at the top (A); ring arcs start at the lower-numbered point (6-1 starts at 6). A run with green at the wrong end is mapped backwards. The serial monitor lists each lit run and its LEDs.
@@ -140,7 +144,7 @@ If you've lost track of which point is which, `show A-1`, `show A-2`, … find t
 
 ## Updating someone else's M5 (Windows, nothing to install)
 
-`./make_update.sh` builds `dist/Jasper_Lights_Update_v<version>.zip` (git ignores `dist/`). It holds Espressif's standalone `esptool.exe` (v4.8.1, downloaded once), the four firmware files and `Update Jasper Lights.bat`; the batch file and the README inside come from `updater/`. The recipient unzips it, plugs in the M5 and double-clicks the batch file. It finds the M5's USB port (CH9102 chip) with PowerShell, falling back to esptool's own search, and flashes at 1500000 baud, retrying at 115200. (921600 garbled on the CH9102.) It writes only the bootloader, partition table, boot_app0 and program, at the same addresses as an Arduino upload, so the saved settings and LED map in NVS are kept. Tested on a Mac with the same files and esptool command; not yet on Windows.
+`./make_update.sh` builds `dist/Jasper_Lights_Update_v<version>.zip` (`./make_update.sh gizzo` builds `Gizzo_Lights_Update_v<version>.zip`) (git ignores `dist/`). It holds Espressif's standalone `esptool.exe` (v4.8.1, downloaded once), the four firmware files, the user guide PDF and `Update Jasper Lights.bat`; the batch file and the README inside come from `updater/`. `./make_guides.sh` regenerates the guide PDFs, `Jasper_Light_USER_GUIDE.pdf` from `USER_GUIDE.md` and `Gizzo_Lights_Setup_and_Use.pdf` from `GIZZO_GUIDE.md`. Both have a QR code (`images/repo_qr.png`) linking to this repo. The recipient unzips it, plugs in the M5 and double-clicks the batch file. It finds the M5's USB port (CH9102 chip) with PowerShell, falling back to esptool's own search, and flashes at 1500000 baud, retrying at 115200. (921600 garbled on the CH9102.) It writes only the bootloader, partition table, boot_app0 and program, at the same addresses as an Arduino upload, so the saved settings and LED map in NVS are kept. Tested on a Mac with the same files and esptool command; not yet on Windows.
 
 ## Hardware config (top of `jasper_lights.ino`)
 
@@ -167,6 +171,7 @@ Board: **M5StickCPlus2** (`m5stack:esp32:m5stack_stickc_plus2`). Libraries: M5St
 ```
 jasper_lights/upload.sh             # build and upload (finds the M5's port)
 jasper_lights/upload.sh --compile   # build only
+jasper_lights/upload.sh --gizzo     # Gizzo's five-diagonal light (also --gizzo --compile)
 arduino-cli monitor -p /dev/cu.usbserial-XXXX -c baudrate=115200
 ```
 

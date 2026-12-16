@@ -22,7 +22,8 @@
 ///           five dim deep red / amber patterns (8-20% duty, no blue), a new one
 ///           every 5 minutes. The mode is saved and survives restarts and off/on. Serial
 ///           'hoop 10.5' (or holding Top 3 s on Layout) loads a starting map for a
-///           10.5" hoop (see BUILDIT.md)
+///           10.5" hoop (see BUILDIT.md). Build option -DGIZZO: Gizzo's five-diagonal
+///           light with its own strand path (see BUILDIT_GIZZO.md)
 /// v1.11.0 - A press skips to the next pattern without leaving auto mode; holding the
 ///           bottom button is the only auto/manual switch; a single 1 s hold of A
 ///           turns off; auto-off after 15 minutes (was an hour); B&W mode removed;
@@ -76,6 +77,23 @@
 #include <driver/rtc_io.h>
 
 #define VERSION "1.12.0"
+
+// Which light this is built for. Jasper's (the default) has six diagonals and the
+// original strand path. Gizzo's has five diagonals and a neater path: A-1 down, once
+// round the ring, back up A-1, then down and back up each other diagonal (see
+// BUILDIT_GIZZO.md). Build Gizzo's with "./upload.sh --gizzo" or
+// "./make_update.sh gizzo", which add -DGIZZO.
+#ifdef GIZZO
+#define LIGHT_NAME "Gizzo Lights"
+#define BUILD_GUIDE "BUILDIT_GIZZO.md"
+#define NUM_POINTS 5
+#define RUN_RANGE "1-15"  // Runs in the strand path, for the help text
+#else
+#define LIGHT_NAME "Jasper Lights"
+#define BUILD_GUIDE "BUILDIT.md"
+#define NUM_POINTS 6
+#define RUN_RANGE "1-18"
+#endif
 
 // Remote control is built in only when secrets.h (MQTT broker login) exists
 #if __has_include("secrets.h")
@@ -334,6 +352,50 @@ struct Run {
                        // stays at the bottom either way. Set with "skip" over serial.
 };
 
+#ifdef GIZZO
+// Gizzo's light, on the same 9.5" ring with ~7" diagonals: 14 LEDs per diagonal
+// pass, 54 around the ring. A starting map: not yet tuned on a real build.
+const Run defaultRuns[] = {
+  // from, to, start, end, skip
+  {NODE_A, 1,   0,  13},
+  {1, 2,       14,  24},
+  {2, 3,       25,  35},
+  {3, 4,       36,  46},
+  {4, 5,       47,  57},
+  {5, 1,       58,  67},
+  {1, NODE_A,  68,  81},
+  {NODE_A, 2,  82,  95},
+  {2, NODE_A,  96, 109},  // The two 100-LED strings join between LEDs 99 and 100
+  {NODE_A, 3, 110, 123},
+  {3, NODE_A, 124, 137},
+  {NODE_A, 4, 138, 151},
+  {4, NODE_A, 152, 165},
+  {NODE_A, 5, 166, 179},
+  {5, NODE_A, 180, 193},
+  // LEDs 194-199 are past the end, at A
+};
+
+// The same path on a 10.5" hoop with 6.5" diagonals: 13 LEDs per diagonal pass,
+// 12 per ring arc
+const Run hoop105Runs[] = {
+  {NODE_A, 1,   0,  12},
+  {1, 2,       13,  24},
+  {2, 3,       25,  36},
+  {3, 4,       37,  48},
+  {4, 5,       49,  60},
+  {5, 1,       61,  72},
+  {1, NODE_A,  73,  85},
+  {NODE_A, 2,  86,  98},
+  {2, NODE_A,  99, 111},  // The two 100-LED strings join between LEDs 99 and 100
+  {NODE_A, 3, 112, 124},
+  {3, NODE_A, 125, 137},
+  {NODE_A, 4, 138, 150},
+  {4, NODE_A, 151, 163},
+  {NODE_A, 5, 164, 176},
+  {5, NODE_A, 177, 189},
+  // LEDs 190-199 are past the end, at A
+};
+#else
 const Run defaultRuns[] = {
   // from, to, start, end, skip
   {NODE_A, 5,   0,  13},
@@ -384,6 +446,8 @@ const Run hoop105Runs[] = {
   // LED 199 is past the end of the structure
 };
 
+#endif
+
 #define NUM_RUNS (sizeof(defaultRuns) / sizeof(defaultRuns[0]))
 static_assert(sizeof(hoop105Runs) == sizeof(defaultRuns), "hoop105Runs needs the same runs as defaultRuns");
 Run runs[NUM_RUNS];
@@ -402,9 +466,10 @@ int showPixel = -1;  // Or show this pixel (0 = top) on every string
 // Segments, independent of how many times the strand covers them:
 //   0-5  = strings A-1..A-6
 //   6-11 = ring arcs 1-2, 2-3, 3-4, 4-5, 5-6, 6-1
-#define NUM_SEGMENTS 12
+//   (Gizzo's: 0-4 = A-1..A-5, 5-9 = 1-2, 2-3, 3-4, 4-5, 5-1)
+#define NUM_SEGMENTS (2 * NUM_POINTS)
 #define SEG_NONE 255
-#define IS_STRING(seg) ((seg) < 6)
+#define IS_STRING(seg) ((seg) < NUM_POINTS)
 
 // Per-LED map, rebuilt by buildMap() whenever runs[] changes.
 uint8_t ledSeg[NUM_LEDS];    // Segment, or SEG_NONE if no run covers this LED
@@ -419,9 +484,9 @@ uint8_t segmentFor(uint8_t from, uint8_t to, bool &flip) {
   flip = false;
   if (from == NODE_A) return to - 1;
   if (to == NODE_A) { flip = true; return from - 1; }
-  if (to == from % 6 + 1) return 6 + from - 1;
+  if (to == from % NUM_POINTS + 1) return NUM_POINTS + from - 1;
   flip = true;
-  return 6 + to - 1;
+  return NUM_POINTS + to - 1;
 }
 
 void buildMap() {
@@ -448,10 +513,10 @@ void buildMap() {
       ledPos[led] = pos;
       if (IS_STRING(seg)) {
         ledDown[led] = pos;
-        ledAngle[led] = seg * 256 / 6;
+        ledAngle[led] = seg * 256 / NUM_POINTS;
       } else {
         ledDown[led] = 255;
-        ledAngle[led] = (seg - 6) * 256 / 6 + pos / 6;
+        ledAngle[led] = (seg - NUM_POINTS) * 256 / NUM_POINTS + pos / NUM_POINTS;
       }
     }
   }
@@ -714,6 +779,19 @@ void pastelTwinkle(bool reset) {
 // in-between hue on the far side of the color wheel from its two strings, so it
 // contrasts with both strings it touches: 1-2 azure, 2-3 violet, 3-4 pink,
 // 4-5 orange, 5-6 lime, 6-1 spring green.
+#ifdef GIZZO
+// Gizzo's: strings red, yellow, green, blue, magenta. The strand goes round the ring
+// once, in one piece, so the whole ring is one color (cyan, unlike any string); the
+// white first LED of each arc's run marks the points.
+const char* segmentNames[NUM_SEGMENTS] = {
+  "A-1", "A-2", "A-3", "A-4", "A-5", "1-2", "2-3", "3-4", "4-5", "5-1"
+};
+const char* segmentColorNames[NUM_SEGMENTS] = {
+  "red", "yellow", "green", "blue", "magenta",
+  "cyan", "cyan", "cyan", "cyan", "cyan"
+};
+const uint16_t segmentHues[NUM_SEGMENTS] = { 0, 256, 512, 1024, 1280, 768, 768, 768, 768, 768 };
+#else
 const char* segmentNames[NUM_SEGMENTS] = {
   "A-1", "A-2", "A-3", "A-4", "A-5", "A-6", "1-2", "2-3", "3-4", "4-5", "5-6", "6-1"
 };
@@ -721,9 +799,14 @@ const char* segmentColorNames[NUM_SEGMENTS] = {
   "red", "yellow", "green", "cyan", "blue", "magenta",
   "azure", "violet", "pink", "orange", "lime", "spring green"
 };
+#endif
 
 CRGB segmentColor(uint8_t seg, byte v) {
+#ifdef GIZZO
+  int hue = segmentHues[seg];
+#else
   int hue = IS_STRING(seg) ? seg * 256 : ((seg - 6) * 256 + 128 + 768) % 1536;
+#endif
   byte r, g, b;
   hsvToRgb(hue, 255, v, &r, &g, &b);
   return gammaRGB(r, g, b);
@@ -946,7 +1029,8 @@ void wedges(WedgeState &state, bool reset, bool twisted) {
   if (reset) {
     state.angle = random(256) * 16;
     state.speed = random(2) ? 2 : -2;  // ~6 s for white to move one string over at 1x
-    state.wedges = twisted ? 1 + random(2) : 3;  // Pinwheel: every other string white
+    // Pinwheel: every other string white (with five strings, two white wedges)
+    state.wedges = twisted ? 1 + random(2) : NUM_POINTS / 2;
     state.twist = twisted ? (random(2) ? 720 : -720) : 0;
   }
 
@@ -1462,7 +1546,7 @@ void updateDisplay() {
   M5.Display.setTextColor(WHITE);
 
   M5.Display.setTextSize(2);
-  M5.Display.drawString("Jasper Lights", 10, 6);
+  M5.Display.drawString(LIGHT_NAME, 10, 6);
   static const char* modeLabels[] = { "AUTO", "NIGHT", "MAN" };
   static const uint16_t modeColors[] = { GREEN, RED, ORANGE };
   M5.Display.setTextColor(modeColors[mode]);
@@ -1486,7 +1570,7 @@ void updateDisplay() {
   M5.Display.setTextSize(1);
   if (netStatus == NET_SETUP) {
     M5.Display.setTextColor(YELLOW);
-    M5.Display.drawString("WiFi setup: join 'Jasper Lights Setup'", 4, 110);
+    M5.Display.drawString("WiFi setup: join '" LIGHT_NAME " Setup'", 4, 110);
     M5.Display.setTextColor(WHITE);
   } else if (currentPattern == LAYOUT_PATTERN) {
     M5.Display.setTextColor(YELLOW);
@@ -1599,7 +1683,7 @@ void setHoop105() {
   buildMap();
   saveRuns();
   needsReset = true;
-  Serial.println("Map set for a 10.5\" hoop (see BUILDIT.md)");
+  Serial.println("Map set for a 10.5\" hoop (see " BUILD_GUIDE ")");
 }
 
 void toggleHoop() {
@@ -1703,13 +1787,13 @@ uint8_t parseSegment(const char *str) {
   int nodes[2], n = 0;
   for (const char *c = str; *c && n < 2; c++) {
     if (*c == 'a' || *c == 'A') nodes[n++] = NODE_A;
-    else if (*c >= '1' && *c <= '6') nodes[n++] = *c - '0';
+    else if (*c >= '1' && *c <= '0' + NUM_POINTS) nodes[n++] = *c - '0';
     else if (*c != '-' && *c != ' ') return SEG_NONE;
   }
   if (n != 2 || nodes[0] == nodes[1]) return SEG_NONE;
   if (nodes[0] != NODE_A && nodes[1] != NODE_A) {
     // Ring points must be neighbors
-    if (nodes[1] != nodes[0] % 6 + 1 && nodes[0] != nodes[1] % 6 + 1) return SEG_NONE;
+    if (nodes[1] != nodes[0] % NUM_POINTS + 1 && nodes[0] != nodes[1] % NUM_POINTS + 1) return SEG_NONE;
   }
   bool flip;
   return segmentFor(nodes[0], nodes[1], flip);
@@ -1870,9 +1954,9 @@ bool handleControl(const char *cmd) {
 void printHelp() {
   Serial.println("Commands: tune = tune the LED map, map = print the map,");
   Serial.println("          reset = forget tuned map and use the defaults in the code (9.5\" hoop),");
-  Serial.println("          hoop 10.5 / hoop 9.5 = use the map for that hoop size (BUILDIT.md),");
+  Serial.println("          hoop 10.5 / hoop 9.5 = use the map for that hoop size (" BUILD_GUIDE "),");
   Serial.println("          hoop = show which map is in use");
-  Serial.println("          show A-5 / show 1-2 = light a segment, run N = light run N (1-18),");
+  Serial.println("          show A-5 / show 1-2 = light a segment, run N = light run N (" RUN_RANGE "),");
   Serial.println("          pixel N = light pixel N (0 = top) on every string, then + / - to step,");
   Serial.println("          skip R K = hide K LEDs at the top of string run R (negative: gap),");
   Serial.println("          off = back to patterns");
@@ -2034,7 +2118,7 @@ void setup() {
 
   netBegin();
   updateDisplay();
-  Serial.println("Jasper Lights v" VERSION " ready! M5: next pattern (hold: off), top: brightness, bottom: speed (hold: auto/night/manual)");
+  Serial.println(LIGHT_NAME " v" VERSION " ready! M5: next pattern (hold: off), top: brightness, bottom: speed (hold: auto/night/manual)");
   Serial.printf("Restart reason: %d (1 = power on, 3 = software, 4 = crash, 8 = deep sleep wake, 9 = brownout)\n",
                 (int)esp_reset_reason());
   Serial.printf("%s mode, starting with %s, brightness %d/%d, speed %d/%d\n",

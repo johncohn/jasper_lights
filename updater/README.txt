@@ -1,4 +1,4 @@
-Jasper Lights update (version @VERSION@)
+@LIGHT@ update (version @VERSION@)
 =========================================
 
 Nothing to install. To update the lights:
@@ -6,7 +6,7 @@ Nothing to install. To update the lights:
 1. Unzip this folder (right-click the zip > Extract All). It won't run from
    inside the zip.
 2. Plug the M5 into the laptop with its USB-C cable.
-3. Double-click "Update Jasper Lights.bat".
+3. Double-click "Update @LIGHT@.bat".
 4. Press a key when it asks, and wait about a minute until it says Done.
 
 Brightness, speed, mode and the LED map are kept.
